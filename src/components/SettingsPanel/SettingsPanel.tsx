@@ -4,8 +4,8 @@ import NodeNameSection from './NodeNameSection';
 import InputVarsSection from './InputVarsSection';
 import OutputVarsSection from './OutputVarsSection';
 import CodeEditorSection from './CodeEditorSection';
-import ConditionSection from './ConditionSection';
-import LoopSection from './LoopSection';
+import BeaconSection from './BeaconSection';
+import FlashbackSection from './FlashbackSection';
 import styles from './SettingsPanel.module.css';
 
 /** 节点类型的中文标签 */
@@ -13,10 +13,10 @@ function getNodeTypeLabel(nodeType: NodeType): string {
   switch (nodeType) {
     case 'event-start':
       return '事件开始';
-    case 'condition':
-      return '条件判断';
-    case 'loop':
-      return '循环';
+    case 'beacon':
+      return '信标';
+    case 'flashback':
+      return '闪回';
     case 'normal':
       return '普通节点';
     default:
@@ -58,28 +58,20 @@ export default function SettingsPanel() {
             <NodeNameSection nodeId={selectedNode.id} label={selectedNode.data.label} />
 
             {/* 根据节点类型渲染不同内容 */}
-            {selectedNode.data.nodeType === 'condition' ? (
-              <>
-                <InputVarsSection nodeId={selectedNode.id} />
-                <ConditionSection
-                  nodeId={selectedNode.id}
-                  config={selectedNode.data.conditionConfig}
-                />
-                <OutputVarsSection nodeId={selectedNode.id} />
-              </>
-            ) : selectedNode.data.nodeType === 'loop' ? (
-              <>
-                <InputVarsSection nodeId={selectedNode.id} />
-                <LoopSection
-                  nodeId={selectedNode.id}
-                  config={selectedNode.data.loopConfig}
-                />
-                <OutputVarsSection nodeId={selectedNode.id} />
-              </>
+            {selectedNode.data.nodeType === 'beacon' ? (
+              <BeaconSection
+                nodeId={selectedNode.id}
+                config={selectedNode.data.beaconConfig}
+              />
+            ) : selectedNode.data.nodeType === 'flashback' ? (
+              <FlashbackSection
+                nodeId={selectedNode.id}
+                config={selectedNode.data.flashbackConfig}
+              />
             ) : selectedNode.data.nodeType === 'event-start' ? (
               <OutputVarsSection nodeId={selectedNode.id} />
             ) : (
-              /* normal 节点：完整布局 */
+              /* normal 节点：输入变量 → 代码 → 输出变量 */
               <>
                 <InputVarsSection nodeId={selectedNode.id} />
                 <CodeEditorSection

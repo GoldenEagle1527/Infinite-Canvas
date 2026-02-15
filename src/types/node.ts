@@ -1,4 +1,5 @@
 import { Node, Edge } from 'reactflow';
+import type { FunctionSignature } from '@/utils/functionParser';
 
 // 端点位置枚举 - 8个端点
 export enum HandlePosition {
@@ -55,26 +56,27 @@ export interface GlobalVariable {
 // 节点类型
 export type NodeType =
   | 'event-start'        // 事件开始 - 执行入口
-  | 'condition'          // 条件判断 - if/else 分支
-  | 'loop'               // 循环
+  | 'beacon'             // 信标 - 流程锚点，可被闪回跳转到
+  | 'flashback'          // 闪回 - 跳回指定信标节点
   | 'normal';            // 普通节点 - 自定义 JS 代码
 
 // 节点执行状态（用于可视化反馈）
 export type NodeExecutionStatus = 'idle' | 'running' | 'completed' | 'error' | 'skipped';
 
-// 条件判断配置
-export interface ConditionConfig {
-  variableName: string;  // 指定作为判断条件的输入变量名
-  trueHandleId: string;  // 条件为真时使用的输出端点 ID
-  falseHandleId: string; // 条件为假时使用的输出端点 ID
+// 信标配置
+export interface BeaconConfig {
+  maxHits: number;        // 最大被跳转次数，0 = 无限制，默认 0
 }
 
-// 循环配置
-export interface LoopConfig {
-  mode: 'count' | 'while';
-  countExpression?: string;   // count 模式: 循环次数表达式
-  whileExpression?: string;   // while 模式: 继续条件表达式
-  iteratorVarName: string;    // 当前迭代索引变量名，默认 'i'
+// 闪回目标来源
+export type FlashbackTargetSource =
+  | { type: 'static'; beaconNodeId: string }                    // 静态选择信标节点
+  | { type: 'dynamic'; nodeId: string; variableName: string };  // 引用上游节点输出变量
+
+// 闪回配置
+export interface FlashbackConfig {
+  targetSource: FlashbackTargetSource;  // 目标信标来源
+  maxJumps: number;                     // 最大跳转次数，默认 10
 }
 
 // 节点自定义数据
@@ -85,14 +87,21 @@ export interface NodeData {
   code: string;
   nodeType: NodeType;
   executionStatus: NodeExecutionStatus;
+  // 缓存解析的函数签名
+  functionSignature?: FunctionSignature;
   // 类型特有配置
-  conditionConfig?: ConditionConfig;
-  loopConfig?: LoopConfig;
+  beaconConfig?: BeaconConfig;
+  flashbackConfig?: FlashbackConfig;
+}
+
+// Edge 数据
+export interface EdgeData {
+  isFlashbackLink?: boolean;
 }
 
 // 类型别名
 export type FlowNode = Node<NodeData>;
-export type FlowEdge = Edge;
+export type FlowEdge = Edge<EdgeData>;
 
 // 序列化格式 (保存/加载)
 export interface FlowDocument {
@@ -105,5 +114,11 @@ export interface FlowDocument {
     name: string;
     createdAt: string;
     updatedAt: string;
+  };
+  /** 关联的项目信息（可选） */
+  project?: {
+    id: string;
+    name: string;
+    description: string;
   };
 }

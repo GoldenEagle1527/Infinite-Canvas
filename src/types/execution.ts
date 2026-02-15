@@ -9,6 +9,9 @@ export interface ExecutionContext {
   currentNodeId: string | null;
   status: 'idle' | 'running' | 'completed' | 'error';
   error?: string;
+  // 信标和闪回计数器
+  beaconHitCounts: Record<string, number>;     // nodeId -> 信标被经过/跳转到的次数
+  flashbackJumpCounts: Record<string, number>;  // nodeId -> 闪回已跳转次数
 }
 
 export interface ExecutionLog {

@@ -65,23 +65,26 @@
 .react-flow__edge-path {
   stroke: var(--border-color);
   stroke-width: 2;
+  stroke-dasharray: 8 4;
   transition: stroke 0.2s ease;
+  animation: dash-flow 20s linear infinite;
 }
 
 .react-flow__edge:hover .react-flow__edge-path,
 .react-flow__edge.selected .react-flow__edge-path {
   stroke: var(--accent-color);
   stroke-width: 2.5;
+  stroke-dasharray: 8 4;
 }
 
 .react-flow__edge.animated .react-flow__edge-path {
-  stroke-dasharray: 5;
-  animation: dash-flow 0.5s linear infinite;
+  stroke-dasharray: 8 4;
+  animation: dash-flow 20s linear infinite;
 }
 
 @keyframes dash-flow {
   to {
-    stroke-dashoffset: -10;
+    stroke-dashoffset: -100;
   }
 }
 
@@ -182,10 +185,9 @@
    节点执行状态样式
    ============================================ */
 
-/* 运行中 — 脉冲动画 */
+/* 运行中 — 虚线边框（旋转效果在 CustomNode.module.css 中实现） */
 .react-flow__node[data-status='running'] {
   border-color: var(--status-running);
-  animation: pulse-running 1.5s ease-in-out infinite;
 }
 
 /* 完成 */
@@ -216,12 +218,12 @@
   border-top: 3px solid var(--node-define-vars);
 }
 
-.react-flow__node[data-node-type='condition'] {
-  border-top: 3px solid var(--node-condition);
+.react-flow__node[data-node-type='beacon'] {
+  border-top: 3px solid var(--node-beacon);
 }
 
-.react-flow__node[data-node-type='loop'] {
-  border-top: 3px solid var(--node-loop);
+.react-flow__node[data-node-type='flashback'] {
+  border-top: 3px solid var(--node-flashback);
 }
 
 .react-flow__node[data-node-type='normal'] {

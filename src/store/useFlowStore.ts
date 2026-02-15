@@ -19,6 +19,8 @@ import type {
 } from '@/types';
 import { generateNodeId, generateEdgeId, generateVarId } from '@/utils/idGenerator';
 import { createDefaultNodeData } from '@/utils/nodeUtils';
+import type { ParameterInfo } from '@/utils/functionParser';
+import { useParamsCacheStore } from './useParamsCacheStore';
 
 interface FlowStore {
   // 状态
@@ -39,6 +41,9 @@ interface FlowStore {
   setSelectedNode: (nodeId: string | null) => void;
   duplicateNodes: (nodeIds: string[]) => void;
 
+  // 闪回连线管理
+  setFlashbackLink: (flashbackNodeId: string, beaconNodeId: string | null) => void;
+
   // 节点数据操作 - 输入变量
   addInputVar: (nodeId: string) => void;
   removeInputVar: (nodeId: string, varId: string) => void;
@@ -48,6 +53,10 @@ interface FlowStore {
   addOutputVar: (nodeId: string) => void;
   removeOutputVar: (nodeId: string, varId: string) => void;
   updateOutputVar: (nodeId: string, varId: string, updates: Partial<OutputVariable>) => void;
+
+  // 变量同步方法
+  syncInputVariablesWithSignature: (nodeId: string, params: ParameterInfo[]) => void;
+  syncOutputVariablesWithResult: (nodeId: string, outputKeys: Array<string | { name: string; type: import('@/types').VariableType }>) => void;
 
   // 全局变量操作
   addGlobalVariable: () => void;
@@ -87,12 +96,26 @@ export const useFlowStore = create<FlowStore>((set, get) => ({
   },
 
   onConnect: (connection) => {
-    set((state) => ({
-      edges: addEdge(
-        { ...connection, id: generateEdgeId() },
-        state.edges,
-      ) as FlowEdge[],
-    }));
+    set((state) => {
+      // 检查目标节点是否已经有输入连接（闪回装饰连线不计入）
+      const targetNodeId = connection.target;
+      const hasExistingInput = state.edges.some(
+        (edge) => edge.target === targetNodeId && !edge.data?.isFlashbackLink
+      );
+
+      // 如果目标节点已经有输入连接，则不允许新建连接
+      if (hasExistingInput) {
+        console.warn(`节点 ${targetNodeId} 已经有一个输入连接，无法添加更多输入`);
+        return state;
+      }
+
+      return {
+        edges: addEdge(
+          { ...connection, id: generateEdgeId() },
+          state.edges,
+        ) as FlowEdge[],
+      };
+    });
   },
 
   // 节点操作
@@ -119,6 +142,8 @@ export const useFlowStore = create<FlowStore>((set, get) => ({
       selectedNodeId:
         state.selectedNodeId === nodeId ? null : state.selectedNodeId,
     }));
+    // 同时清理参数缓存
+    useParamsCacheStore.getState().removeNodeCache(nodeId);
   },
 
   updateNodeData: (nodeId, data) => {
@@ -287,6 +312,102 @@ export const useFlowStore = create<FlowStore>((set, get) => ({
     }));
   },
 
+  // 变量同步方法
+  syncInputVariablesWithSignature: (nodeId, params) => {
+    set((state) => {
+      const node = state.nodes.find((n) => n.id === nodeId);
+      if (!node) return state;
+
+      const existingVars = node.data.inputVars;
+      const existingMap = new Map<string, InputVariable>();
+      existingVars.forEach((v) => existingMap.set(v.name, v));
+
+      const newInputVars: InputVariable[] = params.map((param) => {
+        const existing = existingMap.get(param.name);
+        if (existing) {
+          // 保留原有的绑定配置(source),但更新类型
+          return {
+            ...existing,
+            type: param.type,
+          };
+        } else {
+          // 创建新的输入变量
+          return {
+            id: generateVarId(),
+            name: param.name,
+            type: param.type,
+            source: {
+              type: 'manual',
+              value: param.hasDefault ? (param.defaultValue || '') : '',
+            },
+          };
+        }
+      });
+
+      return {
+        ...state,
+        nodes: state.nodes.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  inputVars: newInputVars,
+                },
+              }
+            : n,
+        ),
+      };
+    });
+  },
+
+  syncOutputVariablesWithResult: (nodeId, outputKeys) => {
+    set((state) => {
+      const node = state.nodes.find((n) => n.id === nodeId);
+      if (!node) return state;
+
+      const existingVars = node.data.outputVars;
+      const existingMap = new Map<string, OutputVariable>();
+      existingVars.forEach((v) => existingMap.set(v.name, v));
+
+      const newOutputVars: OutputVariable[] = outputKeys.map((key) => {
+        const keyName = typeof key === 'string' ? key : key.name;
+        const inferredType = typeof key === 'string' ? undefined : key.type;
+        const existing = existingMap.get(keyName);
+        if (existing) {
+          // 保留原有的描述，但如果有推断类型且原类型为默认的 string，则更新类型
+          if (inferredType && existing.type === 'string' && inferredType !== 'string') {
+            return { ...existing, type: inferredType };
+          }
+          return existing;
+        } else {
+          // 创建新的输出变量，使用推断类型或默认 string
+          return {
+            id: generateVarId(),
+            name: keyName,
+            type: inferredType ?? 'string',
+            description: '',
+          };
+        }
+      });
+
+      return {
+        ...state,
+        nodes: state.nodes.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  outputVars: newOutputVars,
+                },
+              }
+            : n,
+        ),
+      };
+    });
+  },
+
   // 全局变量操作
   addGlobalVariable: () => {
     const newVar: GlobalVariable = {
@@ -332,6 +453,38 @@ export const useFlowStore = create<FlowStore>((set, get) => ({
         data: { ...node.data, executionStatus: 'idle' as const },
       })),
     }));
+  },
+
+  // 闪回连线管理
+  setFlashbackLink: (flashbackNodeId, beaconNodeId) => {
+    set((state) => {
+      // 先移除该闪回节点已有的闪回连线
+      const filteredEdges = state.edges.filter(
+        (e) => !(e.source === flashbackNodeId && e.data?.isFlashbackLink)
+      );
+
+      // 如果有新的目标信标，验证后创建新的闪回连线
+      if (beaconNodeId) {
+        // 验证目标信标节点存在且类型正确
+        const targetNode = state.nodes.find((n) => n.id === beaconNodeId);
+        if (!targetNode || targetNode.data.nodeType !== 'beacon') {
+          console.warn(`setFlashbackLink: 目标节点 ${beaconNodeId} 不是有效的信标节点`);
+          return { edges: filteredEdges };
+        }
+        const newEdge: FlowEdge = {
+          id: generateEdgeId(),
+          source: flashbackNodeId,
+          target: beaconNodeId,
+          type: 'smoothstep',
+          animated: false,
+          data: { isFlashbackLink: true },
+          style: { stroke: 'var(--node-flashback)', strokeDasharray: '6 4', opacity: 0.7 },
+        };
+        return { edges: [...filteredEdges, newEdge] };
+      }
+
+      return { edges: filteredEdges };
+    });
   },
 
   // 画布操作

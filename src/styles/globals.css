@@ -53,14 +53,14 @@
   /* 内置节点类型颜色 */
   --node-event-start: #34c759;
   --node-define-vars: #af52de;
-  --node-condition: #ff9500;
-  --node-loop: #007aff;
+  --node-beacon: #ff9500;
+  --node-flashback: #5856d6;
   --node-normal: #8e8e93;
 
   /* 执行状态颜色 */
-  --status-running: #007aff;
-  --status-completed: #34c759;
-  --status-error: #ff3b30;
+  --status-running: #ff9500; /* 黄色 - 正在执行 */
+  --status-completed: #34c759; /* 绿色 - 执行完成 */
+  --status-error: #ff3b30; /* 红色 - 错误 */
   --status-skipped: rgba(142, 142, 147, 0.4);
 }
 
@@ -113,14 +113,14 @@
   /* 内置节点类型颜色 */
   --node-event-start: #30d158;
   --node-define-vars: #bf5af2;
-  --node-condition: #ff9f0a;
-  --node-loop: #0a84ff;
+  --node-beacon: #ff9f0a;
+  --node-flashback: #5e5ce6;
   --node-normal: #98989d;
 
   /* 执行状态颜色 */
-  --status-running: #0a84ff;
-  --status-completed: #30d158;
-  --status-error: #ff453a;
+  --status-running: #ff9f0a; /* 黄色 - 正在执行 */
+  --status-completed: #30d158; /* 绿色 - 执行完成 */
+  --status-error: #ff453a; /* 红色 - 错误 */
   --status-skipped: rgba(152, 152, 157, 0.3);
 }
 
@@ -299,6 +299,24 @@ select:not(.monaco-editor select) {
   transition:
     border-color 0.2s ease,
     box-shadow 0.2s ease;
+}
+
+/* 全局覆盖 select 下拉菜单选项样式 - 深色模式适配 */
+select:not(.monaco-editor select) option {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  padding: 8px 12px;
+}
+
+/* 选中状态的选项 */
+select:not(.monaco-editor select) option:checked {
+  background-color: var(--accent-color);
+  color: #ffffff;
+}
+
+/* 悬停状态的选项 */
+select:not(.monaco-editor select) option:hover {
+  background-color: var(--bg-tertiary);
 }
 
 input:not(.monaco-editor input):not(.monaco-inputbox input):not(

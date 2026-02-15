@@ -21,9 +21,11 @@ export function getDownstreamNodes(
   nodes: FlowNode[],
   sourceHandleId?: string,
 ): FlowNode[] {
-  // 过滤出从当前节点出发的边
+  // 过滤出从当前节点出发的边（排除闪回装饰连线）
   const outEdges = edges.filter((e) => {
     if (e.source !== nodeId) return false;
+    // 排除闪回连线（装饰性连线，不参与执行流）
+    if (e.data?.isFlashbackLink) return false;
     // 如果指定了 sourceHandleId，则只匹配该端点的边
     if (sourceHandleId !== undefined && e.sourceHandle !== sourceHandleId) return false;
     return true;

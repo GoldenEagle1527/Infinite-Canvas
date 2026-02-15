@@ -8,26 +8,28 @@
     "dev": "npm start",
     "vite:dev": "vite",
     "electron:compile:watch": "tsc -p tsconfig.electron.json -w",
-    "electron:start": "wait-on http://localhost:5173 && wait-on dist-electron/electron/main.js && electron .",
+    "electron:start": "wait-on http-get://localhost:5173 -t 30000 --interval 1000 --window 500 && wait-on dist-electron/electron/main.js && electron .",
     "build": "tsc && vite build",
     "electron:build": "npm run build && tsc -p tsconfig.electron.json && electron-builder"
   },
   "dependencies": {
+    "@monaco-editor/react": "^4.6.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "reactflow": "^11.11.4",
-    "@monaco-editor/react": "^4.6.0",
     "zustand": "^4.5.5"
   },
   "devDependencies": {
-    "vite": "^5.4.11",
-    "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "^5.6.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
     "electron": "^28.3.3",
     "electron-builder": "^25.1.8",
-    "concurrently": "^9.1.0",
+    "monaco-editor": "^0.55.1",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vite-plugin-monaco-editor": "^1.1.0",
     "wait-on": "^8.0.1"
   }
 }

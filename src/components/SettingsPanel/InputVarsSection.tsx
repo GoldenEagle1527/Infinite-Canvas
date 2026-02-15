@@ -21,8 +21,6 @@ const VARIABLE_TYPES: { value: VariableType; label: string }[] = [
 
 export default function InputVarsSection({ nodeId }: Props) {
   const nodes = useFlowStore((s) => s.nodes);
-  const addInputVar = useFlowStore((s) => s.addInputVar);
-  const removeInputVar = useFlowStore((s) => s.removeInputVar);
   const updateInputVar = useFlowStore((s) => s.updateInputVar);
   const getUpstreamNodes = useFlowStore((s) => s.getUpstreamNodes);
 
@@ -41,20 +39,6 @@ export default function InputVarsSection({ nodeId }: Props) {
     }));
   }, [globalVariables]);
 
-  const handleNameChange = useCallback(
-    (varId: string, name: string) => {
-      updateInputVar(nodeId, varId, { name });
-    },
-    [nodeId, updateInputVar],
-  );
-
-  const handleTypeChange = useCallback(
-    (varId: string, type: VariableType) => {
-      updateInputVar(nodeId, varId, { type });
-    },
-    [nodeId, updateInputVar],
-  );
-
   const handleSourceTypeChange = useCallback(
     (varId: string, type: InputVariableSource['type']) => {
       let source: InputVariableSource;
@@ -63,7 +47,9 @@ export default function InputVarsSection({ nodeId }: Props) {
           source = { type: 'manual', value: '' };
           break;
         case 'upstream':
-          source = { type: 'upstream', nodeId: '', variableName: '' };
+          // 自动获取唯一的上游节点ID(如果存在)
+          const firstUpstreamNode = upstreamNodes[0];
+          source = { type: 'upstream', nodeId: firstUpstreamNode?.id || '', variableName: '' };
           break;
         case 'global':
           source = { type: 'global', variableName: '' };
@@ -71,21 +57,12 @@ export default function InputVarsSection({ nodeId }: Props) {
       }
       updateInputVar(nodeId, varId, { source });
     },
-    [nodeId, updateInputVar],
+    [nodeId, updateInputVar, upstreamNodes],
   );
 
   const handleManualValueChange = useCallback(
     (varId: string, value: string) => {
       updateInputVar(nodeId, varId, { source: { type: 'manual', value } });
-    },
-    [nodeId, updateInputVar],
-  );
-
-  const handleUpstreamNodeChange = useCallback(
-    (varId: string, upstreamNodeId: string) => {
-      updateInputVar(nodeId, varId, {
-        source: { type: 'upstream', nodeId: upstreamNodeId, variableName: '' },
-      });
     },
     [nodeId, updateInputVar],
   );
@@ -106,6 +83,12 @@ export default function InputVarsSection({ nodeId }: Props) {
     },
     [nodeId, updateInputVar],
   );
+
+  // 获取类型的中文名称
+  const getTypeLabel = (type: VariableType): string => {
+    const found = VARIABLE_TYPES.find(t => t.value === type);
+    return found ? found.label : type;
+  };
 
   const renderSourceConfig = (v: InputVariable) => {
     const { source, type } = v;
@@ -162,55 +145,79 @@ export default function InputVarsSection({ nodeId }: Props) {
         }
 
       case 'upstream': {
-        const selectedUpstream = upstreamNodes.find((n) => n.id === source.nodeId);
+        // 只能连接一个上游节点,直接使用第一个(也是唯一的)上游节点
+        const selectedUpstream = upstreamNodes.length > 0 ? upstreamNodes[0] : null;
         const upstreamOutputVars = selectedUpstream?.data.outputVars ?? [];
+        
+        // 如果没有上游节点连接
+        if (!selectedUpstream) {
+          return (
+            <div className={styles.emptyHint}>
+              请先连接上游节点
+            </div>
+          );
+        }
+        
+        // 只显示类型完全一致的变量
+        const matchingVars = upstreamOutputVars.filter((ov) => ov.type === v.type);
+        
         return (
           <>
-            <select
-              className={styles.select}
-              value={source.nodeId}
-              onChange={(e) => handleUpstreamNodeChange(v.id, e.target.value)}
-            >
-              <option value="">选择上游节点…</option>
-              {upstreamNodes.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.data.label}
-                </option>
-              ))}
-            </select>
+            {/* 显示上游节点名称 */}
+            <div className={styles.upstreamNodeInfo}>
+              来自节点: <strong>{selectedUpstream.data.label}</strong>
+            </div>
             <div className={styles.fieldGap} />
+            {/* 直接显示变量选择器 */}
             <select
               className={styles.select}
               value={source.variableName}
               onChange={(e) => handleUpstreamVarChange(v.id, source, e.target.value)}
-              disabled={!source.nodeId}
             >
               <option value="">选择输出变量…</option>
-              {upstreamOutputVars.map((ov) => (
-                <option key={ov.id} value={ov.name}>
-                  {ov.name} ({ov.type})
+              {matchingVars.length > 0 ? (
+                matchingVars.map((ov) => (
+                  <option key={ov.id} value={ov.name}>
+                    {ov.name} ({ov.type})
+                  </option>
+                ))
+              ) : (
+                <option value="" disabled>
+                  无匹配类型的变量 (需要: {v.type})
                 </option>
-              ))}
+              )}
             </select>
           </>
         );
       }
 
-      case 'global':
+      case 'global': {
+        // 只显示类型完全一致的全局变量
+        const matchingGlobals = allGlobalVars.filter((gv) => gv.type === v.type);
+        
         return (
-          <select
-            className={styles.select}
-            value={source.variableName}
-            onChange={(e) => handleGlobalVarChange(v.id, e.target.value)}
-          >
-            <option value="">选择全局变量…</option>
-            {allGlobalVars.map((gv, idx) => (
-              <option key={`${gv.varName}-${idx}`} value={gv.varName}>
-                {gv.varName} ({gv.type}) - {gv.nodeLabel}
-              </option>
-            ))}
-          </select>
+          <>
+            <select
+              className={styles.select}
+              value={source.variableName}
+              onChange={(e) => handleGlobalVarChange(v.id, e.target.value)}
+            >
+              <option value="">选择全局变量…</option>
+              {matchingGlobals.length > 0 ? (
+                matchingGlobals.map((gv, idx) => (
+                  <option key={`${gv.varName}-${idx}`} value={gv.varName}>
+                    {gv.varName} ({gv.type}) - {gv.nodeLabel}
+                  </option>
+                ))
+              ) : (
+                <option value="" disabled>
+                  无匹配类型的全局变量 (需要: {v.type})
+                </option>
+              )}
+            </select>
+          </>
         );
+      }
     }
   };
 
@@ -219,72 +226,56 @@ export default function InputVarsSection({ nodeId }: Props) {
       <h3 className={styles.sectionTitle}>输入变量</h3>
       <div className={styles.scrollListInput}>
         {inputVars.length === 0 && (
-          <div className={styles.emptyHint}>暂无输入变量</div>
+          <div className={styles.emptyHint}>暂无输入变量 (由代码中的main函数参数自动生成)</div>
         )}
         {inputVars.map((v) => (
           <div key={v.id} className={styles.varItem}>
-            <div className={styles.varItemHeader}>
-              <input
-                className={styles.inputSmall}
-                type="text"
-                value={v.name}
-                onChange={(e) => handleNameChange(v.id, e.target.value)}
-                placeholder="变量名"
-              />
-              <button
-                className={styles.deleteBtn}
-                onClick={() => removeInputVar(nodeId, v.id)}
-                title="删除变量"
-              >
-                ×
-              </button>
-            </div>
-            
-            {/* 变量类型选择 */}
-            <div className={styles.varItemRow}>
-              <select
-                className={styles.select}
-                value={v.type}
-                onChange={(e) => handleTypeChange(v.id, e.target.value as VariableType)}
-              >
-                {VARIABLE_TYPES.map(t => (
-                  <option key={t.value} value={t.value}>{t.label}</option>
-                ))}
-              </select>
-            </div>
+            <div className={styles.twoColumnLayout}>
+              {/* 第一列: 变量名 + 类型 */}
+              <div className={styles.varNameColumn}>
+                <div className={styles.varNameLabel}>
+                  {v.name}
+                </div>
+                <div>
+                  <span className={styles.typeIndicator} data-type={v.type}>
+                    {getTypeLabel(v.type)}
+                  </span>
+                </div>
+              </div>
+              
+              {/* 第二列: 绑定配置 */}
+              <div className={styles.varBindingColumn}>
+                {/* 来源类型选择 */}
+                <div className={styles.radioGroup}>
+                  <button
+                    className={v.source.type === 'manual' ? styles.radioBtnActive : styles.radioBtn}
+                    onClick={() => handleSourceTypeChange(v.id, 'manual')}
+                  >
+                    手动
+                  </button>
+                  <button
+                    className={v.source.type === 'upstream' ? styles.radioBtnActive : styles.radioBtn}
+                    onClick={() => handleSourceTypeChange(v.id, 'upstream')}
+                  >
+                    上游
+                  </button>
+                  <button
+                    className={v.source.type === 'global' ? styles.radioBtnActive : styles.radioBtn}
+                    onClick={() => handleSourceTypeChange(v.id, 'global')}
+                  >
+                    全局
+                  </button>
+                </div>
 
-            {/* 来源类型选择 */}
-            <div className={styles.radioGroup}>
-              <button
-                className={v.source.type === 'manual' ? styles.radioBtnActive : styles.radioBtn}
-                onClick={() => handleSourceTypeChange(v.id, 'manual')}
-              >
-                手动
-              </button>
-              <button
-                className={v.source.type === 'upstream' ? styles.radioBtnActive : styles.radioBtn}
-                onClick={() => handleSourceTypeChange(v.id, 'upstream')}
-              >
-                上游
-              </button>
-              <button
-                className={v.source.type === 'global' ? styles.radioBtnActive : styles.radioBtn}
-                onClick={() => handleSourceTypeChange(v.id, 'global')}
-              >
-                全局
-              </button>
-            </div>
-
-            {/* 根据来源类型显示不同配置 */}
-            <div className={styles.varItemBody}>
-              {renderSourceConfig(v)}
+                {/* 根据来源类型显示不同配置 */}
+                <div className={styles.bindingGroup}>
+                  {renderSourceConfig(v)}
+                </div>
+              </div>
             </div>
           </div>
         ))}
       </div>
-      <button className={styles.addBtn} onClick={() => addInputVar(nodeId)}>
-        + 添加输入变量
-      </button>
     </div>
   );
 }

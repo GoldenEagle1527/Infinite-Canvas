@@ -52,5 +52,14 @@ export function deserializeFlow(json: string): FlowDocument {
     doc.globalVariables = [];
   }
 
+  // 迁移：将旧的 loop 节点转换为 normal 节点
+  for (const node of doc.nodes) {
+    if ((node.data as any).nodeType === 'loop') {
+      node.data.nodeType = 'normal';
+      delete (node.data as any).loopConfig;
+      node.data.code = '// 此节点从循环节点迁移而来，请重新配置\n';
+    }
+  }
+
   return doc;
 }

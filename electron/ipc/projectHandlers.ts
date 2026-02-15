@@ -1,0 +1,137 @@
+import { ipcMain, dialog } from 'electron';
+import * as projectManager from '../utils/projectManager';
+
+export function registerProjectHandlers() {
+  // 获取项目列表
+  ipcMain.handle('projects:list', async () => {
+    try {
+      const settings = await projectManager.loadSettings();
+      const projects = await projectManager.listProjects(settings.projectsDirectory);
+      return { projects, settings };
+    } catch (error) {
+      console.error('Failed to list projects:', error);
+      throw error;
+    }
+  });
+
+  // 创建新项目
+  ipcMain.handle('projects:create', async (_event, request: { name: string; description: string }) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      const metadata = await projectManager.createProject(settings.projectsDirectory, request);
+      return metadata;
+    } catch (error) {
+      console.error('Failed to create project:', error);
+      throw error;
+    }
+  });
+
+  // 打开项目
+  ipcMain.handle('projects:open', async (_event, projectId: string) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      const flowData = await projectManager.readProjectFlow(settings.projectsDirectory, projectId);
+      return flowData;
+    } catch (error) {
+      console.error('Failed to open project:', error);
+      throw error;
+    }
+  });
+
+  // 保存项目
+  ipcMain.handle('projects:save', async (_event, projectId: string, flowData: string) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      await projectManager.saveProjectFlow(settings.projectsDirectory, projectId, flowData);
+      return true;
+    } catch (error) {
+      console.error('Failed to save project:', error);
+      return false;
+    }
+  });
+
+  // 删除项目
+  ipcMain.handle('projects:delete', async (_event, projectId: string) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      await projectManager.deleteProject(settings.projectsDirectory, projectId);
+      return true;
+    } catch (error) {
+      console.error('Failed to delete project:', error);
+      return false;
+    }
+  });
+
+  // 更新项目元数据
+  ipcMain.handle('projects:update-metadata', async (_event, projectId: string, updates: any) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      await projectManager.updateProjectMetadata(settings.projectsDirectory, projectId, updates);
+      return true;
+    } catch (error) {
+      console.error('Failed to update project metadata:', error);
+      return false;
+    }
+  });
+
+  // 获取设置
+  ipcMain.handle('settings:get', async () => {
+    try {
+      return await projectManager.loadSettings();
+    } catch (error) {
+      console.error('Failed to get settings:', error);
+      throw error;
+    }
+  });
+
+  // 更新设置
+  ipcMain.handle('settings:update', async (_event, updates: any) => {
+    try {
+      const currentSettings = await projectManager.loadSettings();
+      const newSettings = { ...currentSettings, ...updates };
+      await projectManager.saveSettings(newSettings);
+      return true;
+    } catch (error) {
+      console.error('Failed to update settings:', error);
+      return false;
+    }
+  });
+
+  // 选择目录对话框
+  ipcMain.handle('dialog:select-directory', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '选择项目存储目录',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+    
+    return result.filePaths[0];
+  });
+
+  // 读取参数缓存
+  ipcMain.handle('params-cache:read', async (_event, projectId: string) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      const cacheData = await projectManager.readParamsCache(settings.projectsDirectory, projectId);
+      return cacheData;
+    } catch (error) {
+      console.error('Failed to read params cache:', error);
+      return null;
+    }
+  });
+
+  // 保存参数缓存
+  ipcMain.handle('params-cache:save', async (_event, projectId: string, cacheData: string) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      await projectManager.saveParamsCache(settings.projectsDirectory, projectId, cacheData);
+      return true;
+    } catch (error) {
+      console.error('Failed to save params cache:', error);
+      return false;
+    }
+  });
+}

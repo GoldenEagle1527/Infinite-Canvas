@@ -59,30 +59,6 @@
   text-overflow: ellipsis;
 }
 
-/* ---- 条件节点特殊样式 ---- */
-.conditionLayout {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-}
-
-.conditionVar {
-  font-size: 12px;
-  color: var(--text-primary);
-  max-width: 140px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.conditionOp {
-  font-size: 14px;
-  font-weight: bold;
-  color: #f59e0b; /* Amber for caution/decision */
-}
-
 /* ---- 端点 (Handle) ---- */
 .handle {
   width: 10px !important;
@@ -107,22 +83,54 @@
 /* ---- 执行状态指示器 ---- */
 .statusIndicator {
   position: absolute;
-  top: -8px;
-  right: -8px;
-  width: 20px;
-  height: 20px;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: bold;
-  color: white;
 }
 
 .statusRunning {
   background-color: var(--status-running);
   animation: pulse-status 1.2s ease-in-out infinite;
+}
+
+/* 运行中节点的流动虚线边框效果 */
+.node[data-status="running"] {
+  position: relative;
+  overflow: visible;
+}
+
+.runningBorder {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  right: -3px;
+  bottom: -3px;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.runningBorder svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.runningBorder rect {
+  fill: none;
+  stroke: var(--status-running);
+  stroke-width: 2.5;
+  stroke-dasharray: 10 5;
+  animation: dash-flow-clockwise 3s linear infinite;
+}
+
+@keyframes dash-flow-clockwise {
+  to {
+    stroke-dashoffset: -300;
+  }
 }
 
 .statusCompleted {

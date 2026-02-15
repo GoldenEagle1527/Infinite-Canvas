@@ -20,30 +20,16 @@ const HANDLES = [
 ] as const;
 
 /**
- * 解析表达式为 [左变量, 操作符, 右变量]
- * 支持的操作符: ===, ==, !==, !=, >=, <=, >, <
- */
-function parseExpression(expr: string): [string, string, string] | null {
-  if (!expr) return null;
-  const regex = /^(.*?)\s*(===|==|!==|!=|>=|<=|>|<)\s*(.*)$/;
-  const match = expr.match(regex);
-  if (match) {
-    return [match[1].trim(), match[2].trim(), match[3].trim()];
-  }
-  return null;
-}
-
-/**
  * 根据节点类型返回对应图标
  */
 function getTypeIcon(nodeType: NodeType): string {
   switch (nodeType) {
     case 'event-start':
       return '▶';
-    case 'condition':
-      return '◇';
-    case 'loop':
-      return '↻';
+    case 'beacon':
+      return '📍';
+    case 'flashback':
+      return '⚡';
     case 'normal':
     default:
       return '⬜';
@@ -59,21 +45,9 @@ function getTypeIcon(nodeType: NodeType): string {
 const CustomNode = memo(({ data, selected }: NodeProps<NodeData>) => {
   const typeIcon = getTypeIcon(data.nodeType);
 
-  const conditionParts = useMemo(() => {
-    if (data.nodeType === 'condition' && data.conditionConfig?.expression) {
-      return parseExpression(data.conditionConfig.expression);
-    }
-    return null;
-  }, [data.nodeType, data.conditionConfig?.expression]);
-
   const width = useMemo(() => {
-    if (data.nodeType === 'condition' && conditionParts) {
-      // Find the longest part of the condition to determine width
-      const longestPart = conditionParts.reduce((a, b) => (a.length > b.length ? a : b), '');
-      return calculateNodeWidth(longestPart);
-    }
     return calculateNodeWidth(data.label);
-  }, [data.nodeType, data.label, conditionParts]);
+  }, [data.label]);
 
   return (
     <div
@@ -82,6 +56,22 @@ const CustomNode = memo(({ data, selected }: NodeProps<NodeData>) => {
       data-node-type={data.nodeType}
       data-status={data.executionStatus}
     >
+      {/* 运行中状态的流动虚线边框 (SVG) */}
+      {data.executionStatus === 'running' && (
+        <div className={styles.runningBorder}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+            <rect
+              x="1.5"
+              y="1.5"
+              width="calc(100% - 3px)"
+              height="calc(100% - 3px)"
+              rx="13"
+              ry="13"
+            />
+          </svg>
+        </div>
+      )}
+
       {/* 8 个端点 — 在 ConnectionMode.Loose 下，type="source" 的 Handle 可双向连接 */}
       {HANDLES.map((h) => (
         <Handle
@@ -100,19 +90,7 @@ const CustomNode = memo(({ data, selected }: NodeProps<NodeData>) => {
       {/* 节点内容 */}
       <div className={styles.content}>
         <span className={styles.typeIcon}>{typeIcon}</span>
-        {data.nodeType === 'condition' && conditionParts ? (
-          <div className={styles.conditionLayout}>
-            <div className={styles.conditionVar} title={conditionParts[0]}>
-              {conditionParts[0]}
-            </div>
-            <div className={styles.conditionOp}>{conditionParts[1]}</div>
-            <div className={styles.conditionVar} title={conditionParts[2]}>
-              {conditionParts[2]}
-            </div>
-          </div>
-        ) : (
-          <span className={styles.label}>{data.label}</span>
-        )}
+        <span className={styles.label}>{data.label}</span>
       </div>
 
       {/* 执行状态指示器 */}
@@ -123,11 +101,7 @@ const CustomNode = memo(({ data, selected }: NodeProps<NodeData>) => {
           } ${data.executionStatus === 'completed' ? styles.statusCompleted : ''} ${
             data.executionStatus === 'error' ? styles.statusError : ''
           } ${data.executionStatus === 'skipped' ? styles.statusSkipped : ''}`}
-        >
-          {data.executionStatus === 'completed' && '✓'}
-          {data.executionStatus === 'error' && '✗'}
-          {data.executionStatus === 'running' && '⟳'}
-        </div>
+        />
       )}
     </div>
   );

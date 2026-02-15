@@ -188,6 +188,24 @@
   color: var(--text-primary);
 }
 
+/* 深色模式下强制选项颜色 */
+:root[data-theme="dark"] .select option {
+  background-color: #2c2c2e;
+  color: #f5f5f7;
+}
+
+/* optgroup 标签样式 */
+.select optgroup {
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .select optgroup {
+  background-color: #2c2c2e;
+  color: #98989d;
+}
+
 .select:focus {
   border-color: var(--accent-color);
   box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
@@ -289,6 +307,24 @@
   margin-bottom: 0;
 }
 
+/* ---- 输出变量项（只读显示） ---- */
+.outputVarItem {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 6px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color-light);
+  border-radius: 8px;
+}
+
+.outputVarItem:last-child {
+  margin-bottom: 0;
+}
+
 .varItemHeader {
   display: flex;
   align-items: center;
@@ -328,7 +364,7 @@
 .editorWrapper {
   border: 1px solid var(--border-color-light);
   border-radius: 8px;
-  overflow: visible;
+  overflow: hidden;
 }
 
 /* ---- 节点名称区 ---- */
@@ -409,4 +445,188 @@
   width: 18px;
   text-align: right;
   flex-shrink: 0;
+}
+
+/* ---- 2列布局容器 ---- */
+.twoColumnLayout {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 10px;
+  padding: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color-light);
+  border-radius: 8px;
+  margin-bottom: 8px;
+  align-items: start;
+}
+
+.twoColumnLayout:last-child {
+  margin-bottom: 0;
+}
+
+/* ---- 第一列 - 变量名显示 ---- */
+.varNameColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.varNameLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  padding: 6px 10px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color-light);
+  border-radius: 6px;
+  word-break: break-all;
+  text-align: center;
+  font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+}
+
+.varTypeLabel {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* ---- 类型标识 ---- */
+.typeIndicator {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  text-align: center;
+}
+
+.typeIndicator[data-type='number'] {
+  background: rgba(52, 199, 89, 0.15);
+  color: #34c759;
+}
+
+.typeIndicator[data-type='string'] {
+  background: rgba(0, 122, 255, 0.15);
+  color: #007aff;
+}
+
+.typeIndicator[data-type='boolean'] {
+  background: rgba(255, 149, 0, 0.15);
+  color: #ff9500;
+}
+
+.typeIndicator[data-type='array'] {
+  background: rgba(175, 82, 222, 0.15);
+  color: #af52de;
+}
+
+.typeIndicator[data-type='object'] {
+  background: rgba(255, 59, 48, 0.15);
+  color: #ff3b30;
+}
+
+.typeIndicator[data-type='map'] {
+  background: rgba(90, 200, 250, 0.15);
+  color: #5ac8fa;
+}
+
+.typeIndicator[data-type='set'] {
+  background: rgba(88, 86, 214, 0.15);
+  color: #5856d6;
+}
+
+/* ---- 第二列 - 绑定/配置 ---- */
+.varBindingColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bindingGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ---- 默认值提示 ---- */
+.defaultValueHint {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  font-style: italic;
+  text-align: center;
+  word-break: break-all;
+}
+
+/* ---- 不兼容的选项 ---- */
+.incompatibleOption {
+  color: var(--text-tertiary);
+  opacity: 0.6;
+}
+
+/* ---- 类型不匹配警告 ---- */
+.typeWarning {
+  padding: 6px 8px;
+  background: rgba(255, 149, 0, 0.1);
+  border: 1px solid rgba(255, 149, 0, 0.3);
+  border-radius: 6px;
+  color: #ff9500;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---- 上游节点信息显示 ---- */
+.upstreamNodeInfo {
+  padding: 6px 10px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color-light);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.upstreamNodeInfo strong {
+  color: var(--accent-color);
+  font-weight: 600;
+}
+
+/* ---- 解析错误提示 ---- */
+.parseError {
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: rgba(255, 59, 48, 0.1);
+  border: 1px solid rgba(255, 59, 48, 0.3);
+  border-radius: 6px;
+  color: var(--error-color);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---- 模板选择器 ---- */
+.templateSelector {
+  margin-bottom: 8px;
+}
+
+.templateDropdown {
+  composes: select;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-color);
+  border-color: var(--border-color);
+  cursor: pointer;
+}
+
+.templateDropdown:hover {
+  border-color: var(--accent-color);
 }

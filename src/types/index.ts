@@ -11,8 +11,10 @@ export type {
   GlobalVariable,
   NodeType,
   NodeExecutionStatus,
-  ConditionConfig,
-  LoopConfig,
+  BeaconConfig,
+  FlashbackConfig,
+  FlashbackTargetSource,
+  EdgeData,
   NodeData,
   FlowNode,
   FlowEdge,
@@ -36,3 +38,11 @@ export type {
 export type {
   ElectronAPI,
 } from './electron';
+
+// 项目相关类型
+export type {
+  ProjectMetadata,
+  AppSettings,
+  ProjectListResponse,
+  CreateProjectRequest,
+} from './project';

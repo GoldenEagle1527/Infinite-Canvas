@@ -17,6 +17,10 @@ interface ExecutionStore {
   setError: (error: string) => void;
   setCompleted: () => void;
 
+  // 信标/闪回计数
+  incrementBeaconHit: (nodeId: string) => number;
+  incrementFlashbackJump: (nodeId: string) => number;
+
   // 重置
   resetExecution: () => void;
   clearLogs: () => void;
@@ -29,6 +33,8 @@ function createInitialContext(): ExecutionContext {
     logs: [],
     currentNodeId: null,
     status: 'idle',
+    beaconHitCounts: {},
+    flashbackJumpCounts: {},
   };
 }
 
@@ -119,6 +125,40 @@ export const useExecutionStore = create<ExecutionStore>((set) => ({
         currentNodeId: null,
       },
     }));
+  },
+
+  incrementBeaconHit: (nodeId) => {
+    let newCount = 0;
+    set((state) => {
+      newCount = (state.context.beaconHitCounts[nodeId] ?? 0) + 1;
+      return {
+        context: {
+          ...state.context,
+          beaconHitCounts: {
+            ...state.context.beaconHitCounts,
+            [nodeId]: newCount,
+          },
+        },
+      };
+    });
+    return newCount;
+  },
+
+  incrementFlashbackJump: (nodeId) => {
+    let newCount = 0;
+    set((state) => {
+      newCount = (state.context.flashbackJumpCounts[nodeId] ?? 0) + 1;
+      return {
+        context: {
+          ...state.context,
+          flashbackJumpCounts: {
+            ...state.context.flashbackJumpCounts,
+            [nodeId]: newCount,
+          },
+        },
+      };
+    });
+    return newCount;
   },
 
   resetExecution: () => {
