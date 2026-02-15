@@ -1,0 +1,151 @@
+/* ============================================
+   CustomNode — 自定义节点样式
+   ============================================ */
+
+.node {
+  background: var(--node-bg);
+  border: 1.5px solid var(--node-border);
+  border-radius: 12px;
+  box-shadow: var(--node-shadow);
+  padding: 0;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+  min-width: 120px;
+  max-width: 300px;
+  overflow: visible;
+}
+
+.node:hover {
+  box-shadow: var(--node-shadow-hover);
+}
+
+.selected {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 25%, transparent);
+}
+
+/* ---- 类型颜色条 ---- */
+.typeBar {
+  height: 4px;
+  width: 100%;
+  border-radius: 12px 12px 0 0;
+  /* 颜色由 data-node-type 在 reactflow-overrides.css 中通过 border-top 控制，
+     此处作为备用占位 */
+}
+
+/* ---- 节点内容 ---- */
+.content {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.typeIcon {
+  font-size: 14px;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- 条件节点特殊样式 ---- */
+.conditionLayout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.conditionVar {
+  font-size: 12px;
+  color: var(--text-primary);
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conditionOp {
+  font-size: 14px;
+  font-weight: bold;
+  color: #f59e0b; /* Amber for caution/decision */
+}
+
+/* ---- 端点 (Handle) ---- */
+.handle {
+  width: 10px !important;
+  height: 10px !important;
+  background: var(--handle-color) !important;
+  border: 2px solid var(--node-bg) !important;
+  border-radius: 50% !important;
+  transition: transform 0.15s ease;
+  opacity: 0;
+}
+
+.node:hover .handle {
+  opacity: 1;
+}
+
+.handle:hover {
+  transform: scale(1.4);
+  background: var(--handle-hover) !important;
+  opacity: 1;
+}
+
+/* ---- 执行状态指示器 ---- */
+.statusIndicator {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: bold;
+  color: white;
+}
+
+.statusRunning {
+  background-color: var(--status-running);
+  animation: pulse-status 1.2s ease-in-out infinite;
+}
+
+.statusCompleted {
+  background-color: var(--status-completed);
+}
+
+.statusError {
+  background-color: var(--status-error);
+}
+
+.statusSkipped {
+  background-color: var(--text-tertiary);
+  opacity: 0.6;
+}
+
+@keyframes pulse-status {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0.8;
+  }
+}

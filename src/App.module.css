@@ -1,0 +1,14 @@
+.app {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  position: relative;
+}
+
+.canvasArea {
+  flex: 1;
+  position: relative;
+  height: 100%;
+}

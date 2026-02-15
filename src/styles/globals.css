@@ -1,0 +1,424 @@
+/* ============================================
+   Infinite Canvas — 全局样式 + 主题变量
+   Apple-style Design System
+   ============================================ */
+
+/* ---- 浅色主题变量 (默认) ---- */
+:root,
+:root[data-theme="light"] {
+  /* 背景色 */
+  --bg-primary: #ffffff;
+  --bg-secondary: #f5f5f7;
+  --bg-tertiary: #e8e8ed;
+  --bg-canvas: #fafafa;
+
+  /* 文本色 */
+  --text-primary: #1d1d1f;
+  --text-secondary: #6e6e73;
+  --text-tertiary: #aeaeb2;
+
+  /* 边框色 */
+  --border-color: #d2d2d7;
+  --border-color-light: #e5e5ea;
+
+  /* 强调色 */
+  --accent-color: #007aff;
+  --accent-hover: #0056b3;
+
+  /* 语义色 */
+  --success-color: #34c759;
+  --warning-color: #ff9500;
+  --error-color: #ff3b30;
+
+  /* 节点样式 */
+  --node-bg: #ffffff;
+  --node-border: #d2d2d7;
+  --node-shadow: 0 2px 8px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --node-shadow-hover:
+    0 4px 16px rgba(0, 0, 0, 0.12), 0 2px 4px rgba(0, 0, 0, 0.06);
+
+  /* 端点 (Handle) */
+  --handle-color: #007aff;
+  --handle-hover: #0056b3;
+
+  /* 面板 (毛玻璃) */
+  --panel-bg: rgba(255, 255, 255, 0.85);
+  --panel-border: rgba(0, 0, 0, 0.1);
+  --panel-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+
+  /* 滚动条 */
+  --scrollbar-thumb: rgba(0, 0, 0, 0.2);
+  --scrollbar-track: transparent;
+
+  /* 内置节点类型颜色 */
+  --node-event-start: #34c759;
+  --node-define-vars: #af52de;
+  --node-condition: #ff9500;
+  --node-loop: #007aff;
+  --node-normal: #8e8e93;
+
+  /* 执行状态颜色 */
+  --status-running: #007aff;
+  --status-completed: #34c759;
+  --status-error: #ff3b30;
+  --status-skipped: rgba(142, 142, 147, 0.4);
+}
+
+/* ---- 深色主题变量 ---- */
+:root[data-theme="dark"] {
+  /* 背景色 */
+  --bg-primary: #1c1c1e;
+  --bg-secondary: #2c2c2e;
+  --bg-tertiary: #3a3a3c;
+  --bg-canvas: #141414;
+
+  /* 文本色 */
+  --text-primary: #f5f5f7;
+  --text-secondary: #98989d;
+  --text-tertiary: #636366;
+
+  /* 边框色 */
+  --border-color: #48484a;
+  --border-color-light: #3a3a3c;
+
+  /* 强调色 */
+  --accent-color: #0a84ff;
+  --accent-hover: #409cff;
+
+  /* 语义色 */
+  --success-color: #30d158;
+  --warning-color: #ff9f0a;
+  --error-color: #ff453a;
+
+  /* 节点样式 */
+  --node-bg: #2c2c2e;
+  --node-border: #48484a;
+  --node-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --node-shadow-hover:
+    0 4px 16px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.3);
+
+  /* 端点 (Handle) */
+  --handle-color: #0a84ff;
+  --handle-hover: #409cff;
+
+  /* 面板 (毛玻璃) */
+  --panel-bg: rgba(44, 44, 46, 0.85);
+  --panel-border: rgba(255, 255, 255, 0.1);
+  --panel-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+
+  /* 滚动条 */
+  --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --scrollbar-track: transparent;
+
+  /* 内置节点类型颜色 */
+  --node-event-start: #30d158;
+  --node-define-vars: #bf5af2;
+  --node-condition: #ff9f0a;
+  --node-loop: #0a84ff;
+  --node-normal: #98989d;
+
+  /* 执行状态颜色 */
+  --status-running: #0a84ff;
+  --status-completed: #30d158;
+  --status-error: #ff453a;
+  --status-skipped: rgba(152, 152, 157, 0.3);
+}
+
+/* ============================================
+   全局基础样式重置
+   ============================================ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto,
+    Oxygen, Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  line-height: 1.5;
+  overflow: hidden; /* 画布不需要页面滚动 */
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+
+#root {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ============================================
+   选中样式
+   ============================================ */
+
+::selection {
+  background-color: var(--accent-color);
+  color: #ffffff;
+}
+
+/* ============================================
+   自定义滚动条 — WebKit (Chrome, Safari, Edge)
+   ============================================ */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb);
+  opacity: 0.8;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* 自定义滚动条 — Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* ============================================
+   动画 Keyframes
+   ============================================ */
+
+/* 节点运行时脉冲动画 */
+@keyframes pulse-running {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--status-running);
+  }
+  50% {
+    box-shadow: 0 0 0 4px
+      color-mix(in srgb, var(--status-running) 30%, transparent);
+  }
+}
+
+/* 节点出现动画 */
+@keyframes node-appear {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 淡入动画 */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ============================================
+   通用工具类
+   ============================================ */
+
+/* 毛玻璃面板 */
+.glass-panel {
+  background: var(--panel-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  box-shadow: var(--panel-shadow);
+}
+
+/* 平滑过渡 */
+.theme-transition {
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease,
+    border-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+/* 聚焦样式 */
+:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+/* 通用按钮重置 */
+button {
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+/* 通用输入框重置 - 排除 Monaco Editor 内部元素 */
+input:not(.monaco-editor input):not(.monaco-inputbox input):not(
+    .find-widget input
+  ),
+textarea:not(.monaco-editor textarea):not(.monaco-inputbox textarea),
+select:not(.monaco-editor select) {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 8px 12px;
+  outline: none;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+input:not(.monaco-editor input):not(.monaco-inputbox input):not(
+    .find-widget input
+  ):focus,
+textarea:not(.monaco-editor textarea):not(.monaco-inputbox textarea):focus,
+select:not(.monaco-editor select):focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 20%, transparent);
+}
+
+/* ============================================
+   Monaco Editor Overrides
+   ============================================ */
+
+/*
+ * 修复 Find Widget (搜索框) 被容器裁剪的问题。
+ * Find Widget 是 Monaco Editor 内部的绝对定位元素，默认会被 overflow-guard 裁剪。
+ * 需要让相关容器允许溢出显示。
+ */
+.monaco-editor,
+.monaco-editor .overflow-guard {
+  overflow: visible !important;
+}
+
+/* Find Widget 需要有足够高的 z-index 和正确的定位 */
+.monaco-editor .find-widget {
+  z-index: 300 !important;
+  overflow: visible !important;
+}
+
+/* 修复搜索框 (Find Widget) 输入框样式 */
+/* 使用更宽松的选择器 (.find-widget) 并增强边框对比度 */
+.monaco-editor .find-widget .monaco-inputbox {
+  background-color: var(--bg-tertiary) !important;
+  border: 1px solid var(--text-secondary) !important; /* 使用更亮的边框色 */
+  border-radius: 4px !important;
+  padding: 2px !important;
+}
+
+.monaco-editor .find-widget .monaco-inputbox .input,
+.monaco-editor .find-widget .monaco-inputbox textarea {
+  background-color: transparent !important;
+  color: var(--text-primary) !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.monaco-editor .find-widget .monaco-inputbox.synthetic-focus {
+  border-color: var(--accent-color) !important;
+}
+
+/* 修复提示框在侧边栏中可能的溢出问题 */
+.monaco-editor .suggest-widget {
+  max-width: 320px !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
+}
+
+.monaco-editor .suggest-details {
+  max-width: 320px !important;
+}
+
+/*
+ * 修复 Monaco 代码提示 (suggest-widget) 在右侧设置面板中不可见的问题。
+ * fixedOverflowWidgets: true 会将弹出层挂载到 <body> 的 .overflow-guard 之外，
+ * 但默认 z-index 可能低于设置面板的 z-index(100)，导致被遮挡。
+ * 这里将所有 Monaco 弹出层的 z-index 提升到面板之上。
+ */
+.monaco-editor .overflow-guard > .monaco-scrollable-element,
+.monaco-editor .overflowingContentWidgets {
+  z-index: 200 !important;
+}
+
+/* 确保 suggest widget 及参数提示等浮层在最顶层 */
+.monaco-editor .suggest-widget,
+.monaco-editor .parameter-hints-widget,
+.monaco-editor .editor-hover,
+.monaco-editor .monaco-hover {
+  z-index: 200 !important;
+}
+
+/* 全局 overflow 容器 — suggest-widget 等弹出层的挂载点 */
+#__monaco-overflow-widgets__ {
+  z-index: 10000 !important;
+  pointer-events: none;
+}
+
+#__monaco-overflow-widgets__ > * {
+  pointer-events: auto;
+}
+
+/* 确保挂载到全局容器的 suggest-widget 有不透明背景 */
+#__monaco-overflow-widgets__ .suggest-widget,
+#__monaco-overflow-widgets__ .parameter-hints-widget,
+#__monaco-overflow-widgets__ .editor-hover,
+#__monaco-overflow-widgets__ .monaco-hover {
+  z-index: 10001 !important;
+  background-color: var(--bg-secondary) !important;
+  border: 1px solid var(--border-color) !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
+}
+
+/* 强制列表项文字颜色 */
+#__monaco-overflow-widgets__ .monaco-list-row {
+  color: var(--text-primary) !important;
+}
+
+/* 选中项高亮 */
+#__monaco-overflow-widgets__ .monaco-list-row.focused {
+  background-color: var(--accent-color) !important;
+  color: #fff !important;
+}
+
+/* 选中项中的 detail 文字也变白 */
+#__monaco-overflow-widgets__ .monaco-list-row.focused .monaco-list-row-detail {
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+
+/* 同时保留 .overflowingContentWidgets 的 z-index 提升（作为 fallback） */
+.monaco-editor .overflowingContentWidgets {
+  z-index: 10000 !important;
+}
