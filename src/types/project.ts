@@ -16,6 +16,8 @@ export interface ProjectMetadata {
   path: string;
   /** 缩略图数据（可选，base64） */
   thumbnail?: string;
+  /** 项目标签 */
+  tags?: string[];
 }
 
 /**

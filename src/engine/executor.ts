@@ -124,6 +124,13 @@ function spawnWorkerThread(
       status: 'running',
     });
 
+    // 创建终端 Tab
+    useExecutionStore.getState().addTerminalTab({
+      threadId,
+      label: startNode.data.label,
+      status: 'running',
+    });
+
     // 序列化节点和边数据（移除不可序列化的属性）
     const serializedNodes = nodes.map(n => ({
       ...n,
@@ -142,6 +149,7 @@ function spawnWorkerThread(
 
       if (msg.type === 'completed') {
         useExecutionStore.getState().updateThread(threadId, { status: 'completed' });
+        useExecutionStore.getState().updateTerminalTab(threadId, { status: 'completed' });
         cleanup();
         resolve();
       } else if (msg.type === 'error') {
@@ -149,6 +157,7 @@ function spawnWorkerThread(
           status: 'error',
           error: msg.payload.message,
         });
+        useExecutionStore.getState().updateTerminalTab(threadId, { status: 'error' });
         cleanup();
         reject(new Error(msg.payload.message));
       }
@@ -159,6 +168,7 @@ function spawnWorkerThread(
         status: 'error',
         error: error.message || 'Worker 执行出错',
       });
+      useExecutionStore.getState().updateTerminalTab(threadId, { status: 'error' });
       cleanup();
       reject(new Error(error.message || 'Worker 执行出错'));
     };
@@ -297,6 +307,7 @@ export function stopFlow(): void {
       status: 'error',
       error: '用户停止执行',
     });
+    useExecutionStore.getState().updateTerminalTab(threadId, { status: 'error' });
   }
   activeWorkers.clear();
   useExecutionStore.getState().stopExecution();

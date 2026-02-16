@@ -1,6 +1,13 @@
 import { create } from 'zustand';
 import type { ExecutionContext, ExecutionLog, ExecutionThread } from '@/types';
 
+// 终端 Tab 信息
+export interface TerminalTab {
+  threadId: string;
+  label: string;
+  status: 'running' | 'completed' | 'error';
+}
+
 interface ExecutionStore {
   context: ExecutionContext;
   isRunning: boolean;
@@ -8,6 +15,10 @@ interface ExecutionStore {
   // 线程管理
   threads: ExecutionThread[];
   threadVars: Record<string, Record<string, any>>;  // threadId -> { varName: value }
+
+  // 终端输出（新增）
+  terminalOutputs: Record<string, string>;  // threadId -> 累积的终端文本
+  terminalTabs: TerminalTab[];              // Tab 列表
 
   // 执行控制
   startExecution: () => void;
@@ -34,6 +45,12 @@ interface ExecutionStore {
   clearThreads: () => void;
   setThreadVar: (threadId: string, name: string, value: any) => void;
   initThreadVars: (threadId: string, vars: Record<string, any>) => void;
+
+  // 终端操作（新增）
+  appendTerminalOutput: (threadId: string, text: string) => void;
+  clearTerminalOutputs: () => void;
+  addTerminalTab: (tab: TerminalTab) => void;
+  updateTerminalTab: (threadId: string, updates: Partial<TerminalTab>) => void;
 }
 
 function createInitialContext(): ExecutionContext {
@@ -47,11 +64,29 @@ function createInitialContext(): ExecutionContext {
   };
 }
 
+// 终端输出最大长度限制（500KB）
+const MAX_TERMINAL_OUTPUT_LENGTH = 500 * 1024;
+
+// 格式化日志为终端文本行
+function formatLogAsTerminalLine(log: ExecutionLog): string {
+  const d = new Date(log.timestamp);
+  const h = String(d.getHours()).padStart(2, '0');
+  const m = String(d.getMinutes()).padStart(2, '0');
+  const s = String(d.getSeconds()).padStart(2, '0');
+  const ms = String(d.getMilliseconds()).padStart(3, '0');
+  const time = `${h}:${m}:${s}.${ms}`;
+  
+  const levelIcon = log.level === 'error' ? '❌' : log.level === 'warn' ? '⚠️' : 'ℹ️';
+  return `[${time}] ${levelIcon} [${log.nodeName}] ${log.message}\n`;
+}
+
 export const useExecutionStore = create<ExecutionStore>((set) => ({
   context: createInitialContext(),
   isRunning: false,
   threads: [],
   threadVars: {},
+  terminalOutputs: {},
+  terminalTabs: [],
 
   startExecution: () => {
     set({
@@ -84,12 +119,32 @@ export const useExecutionStore = create<ExecutionStore>((set) => ({
   },
 
   addLog: (log) => {
-    set((state) => ({
-      context: {
-        ...state.context,
-        logs: [...state.context.logs, log],
-      },
-    }));
+    set((state) => {
+      // 1. 添加到结构化日志数组
+      const newLogs = [...state.context.logs, log];
+      
+      // 2. 追加到对应线程的终端输出
+      const threadId = log.threadId || 'main';
+      const currentOutput = state.terminalOutputs[threadId] || '';
+      const newLine = formatLogAsTerminalLine(log);
+      let newOutput = currentOutput + newLine;
+      
+      // 3. 限制长度，超过上限截断头部
+      if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
+        newOutput = newOutput.slice(-MAX_TERMINAL_OUTPUT_LENGTH);
+      }
+      
+      return {
+        context: {
+          ...state.context,
+          logs: newLogs,
+        },
+        terminalOutputs: {
+          ...state.terminalOutputs,
+          [threadId]: newOutput,
+        },
+      };
+    });
   },
 
   setNodeOutput: (nodeId, outputs) => {
@@ -166,6 +221,8 @@ export const useExecutionStore = create<ExecutionStore>((set) => ({
       isRunning: false,
       threads: [],
       threadVars: {},
+      terminalOutputs: {},
+      terminalTabs: [],
     });
   },
 
@@ -175,6 +232,7 @@ export const useExecutionStore = create<ExecutionStore>((set) => ({
         ...state.context,
         logs: [],
       },
+      terminalOutputs: {},
     }));
   },
 
@@ -193,7 +251,7 @@ export const useExecutionStore = create<ExecutionStore>((set) => ({
   },
 
   clearThreads: () => {
-    set({ threads: [], threadVars: {} });
+    set({ threads: [], threadVars: {}, terminalOutputs: {}, terminalTabs: [] });
   },
 
   setThreadVar: (threadId, name, value) => {
@@ -214,6 +272,44 @@ export const useExecutionStore = create<ExecutionStore>((set) => ({
         ...state.threadVars,
         [threadId]: { ...vars },
       },
+    }));
+  },
+
+  // 终端操作
+  appendTerminalOutput: (threadId, text) => {
+    set((state) => {
+      const currentOutput = state.terminalOutputs[threadId] || '';
+      let newOutput = currentOutput + text;
+      
+      // 限制长度
+      if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
+        newOutput = newOutput.slice(-MAX_TERMINAL_OUTPUT_LENGTH);
+      }
+      
+      return {
+        terminalOutputs: {
+          ...state.terminalOutputs,
+          [threadId]: newOutput,
+        },
+      };
+    });
+  },
+
+  clearTerminalOutputs: () => {
+    set({ terminalOutputs: {} });
+  },
+
+  addTerminalTab: (tab) => {
+    set((state) => ({
+      terminalTabs: [...state.terminalTabs, tab],
+    }));
+  },
+
+  updateTerminalTab: (threadId, updates) => {
+    set((state) => ({
+      terminalTabs: state.terminalTabs.map((t) =>
+        t.threadId === threadId ? { ...t, ...updates } : t,
+      ),
     }));
   },
 }));

@@ -1,0 +1,40 @@
+.card {
+  min-height: 180px;
+  border: 2px dashed var(--border-color);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: transparent;
+}
+
+.card:hover {
+  border-color: var(--accent-color);
+}
+
+.card:hover .icon,
+.card:hover .text {
+  color: var(--accent-color);
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.icon {
+  font-size: 32px;
+  color: var(--text-secondary);
+  transition: color 0.2s;
+  line-height: 1;
+}
+
+.text {
+  font-size: 14px;
+  color: var(--text-secondary);
+  transition: color 0.2s;
+}

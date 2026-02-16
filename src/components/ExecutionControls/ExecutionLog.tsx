@@ -1,74 +1,113 @@
 /**
- * ExecutionLog — 底部可折叠的执行日志面板
+ * ExecutionLog — VSCode 终端风格的执行输出面板
  *
  * 功能：
- * - 显示 executionStore.context.logs
- * - 每条日志显示：时间戳、节点名、级别图标、消息
- * - 支持清空日志
- * - 苹果风格：毛玻璃背景
+ * - 默认只显示一行标题（Tab 栏），点击展开，点击外部自动收起
+ * - 多个 Worker 通过标签页（Tab）切换
+ * - 单个 Worker 的输出是纯文本字符串，通过不断拼接显示
+ * - 仿 VSCode 终端样式：Tab 栏 + 等宽字体终端区域
  */
 
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useExecutionStore } from '@/store/useExecutionStore';
+import type { TerminalTab } from '@/store/useExecutionStore';
 import styles from './ExecutionLog.module.css';
 
-/** 线程标签颜色数组 */
-const THREAD_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'];
-
-/** 根据 threadId 获取稳定的线程颜色 */
-function getThreadColor(threadId: string): string {
-  let hash = 0;
-  for (let i = 0; i < threadId.length; i++) {
-    hash = ((hash << 5) - hash + threadId.charCodeAt(i)) | 0;
-  }
-  return THREAD_COLORS[Math.abs(hash) % THREAD_COLORS.length];
-}
-
-/** 级别对应的图标 */
-const levelIcons: Record<string, string> = {
-  info: 'ℹ️',
-  warn: '⚠️',
-  error: '❌',
-};
-
-/** 格式化时间戳为 HH:MM:SS.mmm */
-function formatTimestamp(ts: number): string {
-  const d = new Date(ts);
-  const h = String(d.getHours()).padStart(2, '0');
-  const m = String(d.getMinutes()).padStart(2, '0');
-  const s = String(d.getSeconds()).padStart(2, '0');
-  const ms = String(d.getMilliseconds()).padStart(3, '0');
-  return `${h}:${m}:${s}.${ms}`;
-}
-
 export function ExecutionLog() {
-  const logs = useExecutionStore((s) => s.context.logs);
-  const status = useExecutionStore((s) => s.context.status);
-  const threads = useExecutionStore((s) => s.threads);
+  const terminalTabs = useExecutionStore((s) => s.terminalTabs);
   const clearLogs = useExecutionStore((s) => s.clearLogs);
-  const [isCollapsed, setIsCollapsed] = useState(true);
-  const logEndRef = useRef<HTMLDivElement>(null);
+  const status = useExecutionStore((s) => s.context.status);
+  
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<HTMLPreElement>(null);
+  const scrollToBottomRef = useRef<boolean>(true);
 
-  // 创建 threadId 到 startNodeName 的映射
-  const threadNameMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    threads.forEach((t) => { map[t.threadId] = t.startNodeName; });
-    return map;
-  }, [threads]);
+  // 细粒度订阅：仅订阅当前激活 Tab 的终端输出
+  const activeOutput = useExecutionStore((s) => 
+    activeTabId ? s.terminalOutputs[activeTabId] || '' : ''
+  );
 
-  // 自动滚动到底部
+  // 自动激活第一个 Tab
   useEffect(() => {
-    if (!isCollapsed && logEndRef.current) {
-      logEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (terminalTabs.length > 0 && !activeTabId) {
+      setActiveTabId(terminalTabs[0].threadId);
     }
-  }, [logs.length, isCollapsed]);
+  }, [terminalTabs, activeTabId]);
 
-  // 有新日志时自动展开
+  // 执行时自动展开输出区域
   useEffect(() => {
-    if (logs.length > 0 && status === 'running') {
-      setIsCollapsed(false);
+    if (status === 'running' && !isExpanded) {
+      setIsExpanded(true);
     }
-  }, [logs.length, status]);
+  }, [status, isExpanded]);
+
+  // 点击外部自动收起
+  useEffect(() => {
+    if (!isExpanded) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setIsExpanded(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isExpanded]);
+
+  // 自动滚动到底部（使用 requestAnimationFrame 节流）
+  useEffect(() => {
+    if (!scrollToBottomRef.current || !terminalRef.current || !isExpanded) return;
+    
+    const raf = requestAnimationFrame(() => {
+      if (terminalRef.current) {
+        terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+      }
+    });
+
+    return () => cancelAnimationFrame(raf);
+  }, [activeOutput, isExpanded]);
+
+  // 手动滚动时暂停自动滚动
+  const handleScroll = () => {
+    if (!terminalRef.current) return;
+    const { scrollTop, scrollHeight, clientHeight } = terminalRef.current;
+    const isAtBottom = Math.abs(scrollHeight - scrollTop - clientHeight) < 5;
+    scrollToBottomRef.current = isAtBottom;
+  };
+
+  // 点击 Tab 栏切换展开/收起
+  const handleTabBarClick = () => {
+    setIsExpanded(!isExpanded);
+  };
+
+  // 点击 Tab 切换（阻止冒泡，避免触发收起）
+  const handleTabClick = (threadId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setActiveTabId(threadId);
+    if (!isExpanded) {
+      setIsExpanded(true);
+    }
+  };
+
+  // 点击清空按钮（阻止冒泡）
+  const handleClearClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    clearLogs();
+  };
+
+  const getStatusIcon = (tab: TerminalTab) => {
+    switch (tab.status) {
+      case 'running':
+        return <span className={styles.spinner} />;
+      case 'completed':
+        return '✓';
+      case 'error':
+        return '✗';
+    }
+  };
 
   const statusLabel =
     status === 'running'
@@ -80,67 +119,67 @@ export function ExecutionLog() {
           : '就绪';
 
   return (
-    <div className={`${styles.container} ${isCollapsed ? styles.collapsed : ''}`}>
-      {/* 标题栏 */}
+    <div
+      ref={containerRef}
+      className={`${styles.container} ${isExpanded ? styles.expanded : styles.collapsed}`}
+    >
+      {/* Tab 栏（标题区域） - 点击展开/收起 */}
       <div
-        className={styles.header}
-        onClick={() => setIsCollapsed(!isCollapsed)}
+        className={styles.tabBar}
+        onClick={handleTabBarClick}
+        title={isExpanded ? '点击收起' : '点击展开'}
       >
-        <div className={styles.headerLeft}>
-          <span className={styles.chevron}>{isCollapsed ? '▲' : '▼'}</span>
-          <span className={styles.title}>执行日志</span>
+        <div className={styles.tabList}>
+          {terminalTabs.map((tab) => (
+            <button
+              key={tab.threadId}
+              className={`${styles.tab} ${activeTabId === tab.threadId ? styles.tabActive : ''} ${styles[`tab_${tab.status}`]}`}
+              onClick={(e) => handleTabClick(tab.threadId, e)}
+            >
+              <span className={styles.tabIcon}>{getStatusIcon(tab)}</span>
+              <span className={styles.tabLabel}>{tab.label}</span>
+            </button>
+          ))}
+          {terminalTabs.length === 0 && (
+            <span className={styles.emptyTabLabel}>执行输出</span>
+          )}
+        </div>
+        
+        <div className={styles.tabBarActions}>
           <span className={`${styles.statusBadge} ${styles[status]}`}>
             {statusLabel}
           </span>
-          {logs.length > 0 && (
-            <span className={styles.logCount}>{logs.length} 条</span>
-          )}
-        </div>
-        <div className={styles.headerRight}>
-          {logs.length > 0 && (
+          {terminalTabs.length > 0 && (
             <button
               className={styles.clearBtn}
-              onClick={(e) => {
-                e.stopPropagation();
-                clearLogs();
-              }}
-              title="清空日志"
+              onClick={handleClearClick}
+              title="清空所有输出"
             >
               清空
             </button>
           )}
+          <span className={styles.expandIcon}>
+            {isExpanded ? '▼' : '▲'}
+          </span>
         </div>
       </div>
 
-      {/* 日志列表 */}
-      {!isCollapsed && (
-        <div className={styles.logList}>
-          {logs.length === 0 ? (
-            <div className={styles.emptyState}>暂无日志，运行流程后会在此显示执行记录</div>
+      {/* 终端输出区域 - 仅在展开时显示 */}
+      {isExpanded && (
+        <div className={styles.terminalContainer}>
+          {terminalTabs.length === 0 ? (
+            <div className={styles.emptyState}>
+              暂无输出，运行流程后会在此显示执行记录
+            </div>
           ) : (
-            logs.map((log, index) => (
-              <div
-                key={index}
-                className={`${styles.logItem} ${styles[`level_${log.level}`]}`}
-              >
-                <span className={styles.logTimestamp}>
-                  {formatTimestamp(log.timestamp)}
-                </span>
-                <span className={styles.logIcon}>{levelIcons[log.level] ?? 'ℹ️'}</span>
-                {log.threadId && (
-                  <span
-                    className={styles.threadTag}
-                    style={{ backgroundColor: getThreadColor(log.threadId) }}
-                  >
-                    {log.startNodeName || threadNameMap[log.threadId] || log.threadId}
-                  </span>
-                )}
-                <span className={styles.logNodeName}>[{log.nodeName}]</span>
-                <span className={styles.logMessage}>{log.message}</span>
-              </div>
-            ))
+            <pre
+              ref={terminalRef}
+              className={styles.terminal}
+              onScroll={handleScroll}
+            >
+              {activeOutput || '等待输出...'}
+            </pre>
           )}
-          <div ref={logEndRef} />
         </div>
       )}
     </div>

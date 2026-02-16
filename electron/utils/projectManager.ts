@@ -14,6 +14,7 @@ interface ProjectMetadata {
   updatedAt: string;
   path: string;
   thumbnail?: string;
+  tags?: string[];
 }
 
 interface AppSettings {
