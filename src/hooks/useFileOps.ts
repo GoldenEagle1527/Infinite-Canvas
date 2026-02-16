@@ -11,10 +11,10 @@ import { serializeFlow, deserializeFlow } from '@/utils/serialization';
  */
 export function useFileOps() {
   const saveFlow = useCallback(async (): Promise<boolean> => {
-    const { nodes, edges, globalVariables } = useFlowStore.getState();
+    const { nodes, edges, environmentVariables } = useFlowStore.getState();
     // 使用默认 viewport，实际使用时可从 ReactFlow 实例获取
     const viewport = { x: 0, y: 0, zoom: 1 };
-    const json = serializeFlow(nodes, edges, globalVariables, viewport);
+    const json = serializeFlow(nodes, edges, environmentVariables, viewport);
 
     if (window.electronAPI?.saveFlow) {
       const result = await window.electronAPI.saveFlow(json);
@@ -65,7 +65,7 @@ export function useFileOps() {
       // 清空历史
       useHistoryStore.getState().clearHistory();
       // 设置 flow
-      useFlowStore.getState().setFlow(doc.nodes, doc.edges, doc.globalVariables);
+      useFlowStore.getState().setFlow(doc.nodes, doc.edges, doc.environmentVariables);
       return true;
     } catch {
       console.error('Failed to load flow document');

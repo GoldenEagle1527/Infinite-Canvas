@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import ReactFlow, {
   Background,
   Controls,
@@ -34,8 +34,8 @@ const defaultEdgeOptions = {
 /** 对齐网格 */
 const snapGrid: [number, number] = [16, 16];
 
-/** 拖拽画布按键：中键(1) 和 右键(2) */
-const panOnDrag = [1, 2];
+/** 拖拽画布按键：仅中键(1)，右键(2) 用于打开菜单 */
+const panOnDrag = [1];
 
 /**
  * Canvas — ReactFlow 画布容器
@@ -67,22 +67,9 @@ export default function Canvas() {
     [setSelectedNode],
   );
 
-  const lastClickTimeRef = useRef(0);
-
-  // 画布空白区域点击 -> 取消选中 or 双击打开菜单
-  const onPaneClick = useCallback((event: React.MouseEvent) => {
-    const currentTime = new Date().getTime();
-    const timeDiff = currentTime - lastClickTimeRef.current;
-    
-    // Double click detection (300ms threshold)
-    if (timeDiff < 300) {
-      event.preventDefault();
-      setMenuPosition({ x: event.clientX, y: event.clientY });
-    } else {
-      setSelectedNode(null);
-    }
-    
-    lastClickTimeRef.current = currentTime;
+  // 画布空白区域点击 -> 取消选中
+  const onPaneClick = useCallback(() => {
+    setSelectedNode(null);
   }, [setSelectedNode]);
 
   const handleMenuSelect = useCallback(
@@ -152,6 +139,7 @@ export default function Canvas() {
         onPaneContextMenu={(e) => {
             // Prevent default browser context menu on canvas pane
             e.preventDefault();
+            setMenuPosition({ x: e.clientX, y: e.clientY });
         }}
         onDrop={onDrop}
         onDragOver={onDragOver}

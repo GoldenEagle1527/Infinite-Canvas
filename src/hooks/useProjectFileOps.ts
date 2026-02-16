@@ -16,11 +16,11 @@ export function useProjectFileOps() {
       return false;
     }
 
-    const { nodes, edges, globalVariables } = useFlowStore.getState();
+    const { nodes, edges, environmentVariables } = useFlowStore.getState();
     const viewport = { x: 0, y: 0, zoom: 1 };
     
     const success = await useProjectStore.getState().saveCurrentProject(
-      nodes, edges, globalVariables, viewport
+      nodes, edges, environmentVariables, viewport
     );
     
     return success;

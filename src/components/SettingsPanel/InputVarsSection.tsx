@@ -29,15 +29,27 @@ export default function InputVarsSection({ nodeId }: Props) {
 
   const upstreamNodes = useMemo(() => getUpstreamNodes(nodeId), [getUpstreamNodes, nodeId]);
 
-  // 收集全局变量
-  const globalVariables = useFlowStore((s) => s.globalVariables);
+  // 收集环境变量
+  const environmentVariables = useFlowStore((s) => s.environmentVariables);
   const allGlobalVars = useMemo(() => {
-    return globalVariables.map((gv) => ({
+    return environmentVariables.map((gv) => ({
       nodeLabel: 'Global',
       varName: gv.name,
       type: gv.type
     }));
-  }, [globalVariables]);
+  }, [environmentVariables]);
+
+  // 收集可用的线程变量（从所在 event-start 节点获取）
+  const allThreadVars = useMemo(() => {
+    // 查找所有 event-start 节点的线程变量
+    return nodes
+      .filter((n) => n.data.nodeType === 'event-start')
+      .flatMap((n) => (n.data.threadVariables ?? []).map((tv) => ({
+        startNodeLabel: n.data.label,
+        varName: tv.name,
+        type: tv.type,
+      })));
+  }, [nodes]);
 
   const handleSourceTypeChange = useCallback(
     (varId: string, type: InputVariableSource['type']) => {
@@ -51,8 +63,11 @@ export default function InputVarsSection({ nodeId }: Props) {
           const firstUpstreamNode = upstreamNodes[0];
           source = { type: 'upstream', nodeId: firstUpstreamNode?.id || '', variableName: '' };
           break;
-        case 'global':
-          source = { type: 'global', variableName: '' };
+        case 'env':
+          source = { type: 'env', variableName: '' };
+          break;
+        case 'threadVar':
+          source = { type: 'threadVar', variableName: '' };
           break;
       }
       updateInputVar(nodeId, varId, { source });
@@ -79,7 +94,14 @@ export default function InputVarsSection({ nodeId }: Props) {
 
   const handleGlobalVarChange = useCallback(
     (varId: string, variableName: string) => {
-      updateInputVar(nodeId, varId, { source: { type: 'global', variableName } });
+      updateInputVar(nodeId, varId, { source: { type: 'env', variableName } });
+    },
+    [nodeId, updateInputVar],
+  );
+
+  const handleThreadVarChange = useCallback(
+    (varId: string, variableName: string) => {
+      updateInputVar(nodeId, varId, { source: { type: 'threadVar', variableName } });
     },
     [nodeId, updateInputVar],
   );
@@ -191,8 +213,8 @@ export default function InputVarsSection({ nodeId }: Props) {
         );
       }
 
-      case 'global': {
-        // 只显示类型完全一致的全局变量
+      case 'env': {
+        // 只显示类型完全一致的环境变量
         const matchingGlobals = allGlobalVars.filter((gv) => gv.type === v.type);
         
         return (
@@ -202,7 +224,7 @@ export default function InputVarsSection({ nodeId }: Props) {
               value={source.variableName}
               onChange={(e) => handleGlobalVarChange(v.id, e.target.value)}
             >
-              <option value="">选择全局变量…</option>
+              <option value="">选择环境变量…</option>
               {matchingGlobals.length > 0 ? (
                 matchingGlobals.map((gv, idx) => (
                   <option key={`${gv.varName}-${idx}`} value={gv.varName}>
@@ -211,11 +233,35 @@ export default function InputVarsSection({ nodeId }: Props) {
                 ))
               ) : (
                 <option value="" disabled>
-                  无匹配类型的全局变量 (需要: {v.type})
+                  无匹配类型的环境变量 (需要: {v.type})
                 </option>
               )}
             </select>
           </>
+        );
+      }
+
+      case 'threadVar': {
+        const matchingThreadVars = allThreadVars.filter((tv) => tv.type === v.type);
+        return (
+          <select
+            className={styles.select}
+            value={source.variableName}
+            onChange={(e) => handleThreadVarChange(v.id, e.target.value)}
+          >
+            <option value="">选择线程变量…</option>
+            {matchingThreadVars.length > 0 ? (
+              matchingThreadVars.map((tv, idx) => (
+                <option key={`${tv.varName}-${idx}`} value={tv.varName}>
+                  {tv.varName} ({tv.type}) - {tv.startNodeLabel}
+                </option>
+              ))
+            ) : (
+              <option value="" disabled>
+                无匹配类型的线程变量 (需要: {v.type})
+              </option>
+            )}
+          </select>
         );
       }
     }
@@ -260,10 +306,16 @@ export default function InputVarsSection({ nodeId }: Props) {
                     上游
                   </button>
                   <button
-                    className={v.source.type === 'global' ? styles.radioBtnActive : styles.radioBtn}
-                    onClick={() => handleSourceTypeChange(v.id, 'global')}
+                    className={v.source.type === 'env' ? styles.radioBtnActive : styles.radioBtn}
+                    onClick={() => handleSourceTypeChange(v.id, 'env')}
                   >
-                    全局
+                    环境
+                  </button>
+                  <button
+                    className={v.source.type === 'threadVar' ? styles.radioBtnActive : styles.radioBtn}
+                    onClick={() => handleSourceTypeChange(v.id, 'threadVar')}
+                  >
+                    线程
                   </button>
                 </div>
 

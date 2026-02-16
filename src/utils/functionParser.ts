@@ -221,23 +221,29 @@ export interface ReturnKeyInfo {
 }
 
 /**
- * 从值表达式推断类型，支持 globals.xxx 引用和函数参数引用
+ * 从值表达式推断类型，支持 env.xxx、vars.xxx 引用和函数参数引用
  * @param valueExpr - 值表达式字符串
- * @param globalVariables - 全局变量列表，用于从 globals.xxx 推断类型
+ * @param environmentVariables - 环境变量列表，用于从 env.xxx 推断类型
  * @param parameters - 函数参数列表，用于从参数引用推断类型
  */
 function inferTypeFromValueExpr(
   valueExpr: string,
-  globalVariables: GlobalVariable[],
+  environmentVariables: GlobalVariable[],
   parameters?: ParameterInfo[],
 ): VariableType {
   const trimmed = valueExpr.trim();
 
-  // globals.xxx 引用 → 查找全局变量的类型
-  const globalsMatch = trimmed.match(/^globals\.([a-zA-Z_$][a-zA-Z0-9_$]*)$/);
-  if (globalsMatch) {
-    const gv = globalVariables.find((v) => v.name === globalsMatch[1]);
+  // env.xxx 引用 → 查找环境变量的类型
+  const envMatch = trimmed.match(/^env\.([a-zA-Z_$][a-zA-Z0-9_$]*)$/);
+  if (envMatch) {
+    const gv = environmentVariables.find((v) => v.name === envMatch[1]);
     if (gv) return gv.type;
+  }
+
+  // threadVars.xxx 引用 → 线程变量（类型无法静态推断，默认 string）
+  const varsMatch = trimmed.match(/^threadVars\.([a-zA-Z_$][a-zA-Z0-9_$]*)$/);
+  if (varsMatch) {
+    return 'string';
   }
 
   // 函数参数引用 → 查找参数的类型
@@ -253,11 +259,11 @@ function inferTypeFromValueExpr(
 /**
  * 从代码中解析main函数return语句的对象键（带类型推断）
  * @param code - JavaScript代码
- * @param globalVariables - 可选，全局变量列表，用于推断 globals.xxx 引用的类型
+ * @param environmentVariables - 可选，环境变量列表，用于推断 env.xxx 引用的类型
  * @param parameters - 可选，函数参数列表，用于推断参数变量引用的类型
  * @returns 返回对象的键名和推断类型列表
  */
-export function parseReturnKeys(code: string, globalVariables?: GlobalVariable[], parameters?: ParameterInfo[]): ReturnKeyInfo[] {
+export function parseReturnKeys(code: string, environmentVariables?: GlobalVariable[], parameters?: ParameterInfo[]): ReturnKeyInfo[] {
   // 移除注释
   const cleanCode = removeComments(code);
   
@@ -270,7 +276,7 @@ export function parseReturnKeys(code: string, globalVariables?: GlobalVariable[]
   
   const body = returnMatch[1];
   const results: ReturnKeyInfo[] = [];
-  const gvList = globalVariables ?? [];
+  const gvList = environmentVariables ?? [];
   
   // 匹配 key: value 或简写 key 的模式
   // 支持: { key1: value1, key2: value2 }
@@ -306,8 +312,9 @@ export function generateMainFunctionTemplate(): string {
   return `async function main(input1 = "", input2 = 0) {
   // 在这里编写您的代码
   
-  // 访问全局变量: globals.variableName
-  // 更新全局变量: setGlobal('name', value)
+  // 访问环境变量(只读): env.variableName
+  // 访问线程变量: threadVars.variableName
+  // 更新线程变量: setVar('name', value)
   // 输出日志: console.log('message')
   
   // 支持异步操作，例如:

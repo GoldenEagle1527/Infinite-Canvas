@@ -24,7 +24,7 @@ interface ProjectStore {
   updateProjectMetadata: (projectId: string, updates: Partial<ProjectMetadata>) => Promise<boolean>;
 
   // 当前项目操作
-  saveCurrentProject: (nodes: any[], edges: any[], globalVariables: any[], viewport: { x: number; y: number; zoom: number }) => Promise<boolean>;
+  saveCurrentProject: (nodes: any[], edges: any[], environmentVariables: any[], viewport: { x: number; y: number; zoom: number }) => Promise<boolean>;
   closeCurrentProject: () => void;
 
   // 设置操作
@@ -124,7 +124,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         useFlowStore.getState().setFlow(
           flowDoc.nodes,
           flowDoc.edges,
-          flowDoc.globalVariables
+          flowDoc.environmentVariables
         );
 
         // 加载参数缓存
@@ -207,7 +207,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   },
 
   // 保存当前项目
-  saveCurrentProject: async (nodes, edges, globalVariables, viewport) => {
+  saveCurrentProject: async (nodes, edges, environmentVariables, viewport) => {
     const { currentProject } = get();
     if (!currentProject || !window.electronAPI?.saveProject) {
       return false;
@@ -217,7 +217,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       const flowJson = serializeFlow(
         nodes,
         edges,
-        globalVariables,
+        environmentVariables,
         viewport,
         currentProject.name
       );

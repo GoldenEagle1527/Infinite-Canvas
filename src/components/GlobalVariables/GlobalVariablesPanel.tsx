@@ -20,30 +20,30 @@ const VARIABLE_TYPES: { value: VariableType; label: string }[] = [
 ];
 
 export default function GlobalVariablesPanel({ onClose }: Props) {
-  const globalVariables = useFlowStore((s) => s.globalVariables);
-  const addGlobalVariable = useFlowStore((s) => s.addGlobalVariable);
-  const removeGlobalVariable = useFlowStore((s) => s.removeGlobalVariable);
-  const updateGlobalVariable = useFlowStore((s) => s.updateGlobalVariable);
+  const environmentVariables = useFlowStore((s) => s.environmentVariables);
+  const addEnvironmentVariable = useFlowStore((s) => s.addEnvironmentVariable);
+  const removeEnvironmentVariable = useFlowStore((s) => s.removeEnvironmentVariable);
+  const updateEnvironmentVariable = useFlowStore((s) => s.updateEnvironmentVariable);
 
   const handleNameChange = useCallback(
     (varId: string, name: string) => {
-      updateGlobalVariable(varId, { name });
+      updateEnvironmentVariable(varId, { name });
     },
-    [updateGlobalVariable],
+    [updateEnvironmentVariable],
   );
 
   const handleTypeChange = useCallback(
     (varId: string, type: VariableType) => {
-      updateGlobalVariable(varId, { type });
+      updateEnvironmentVariable(varId, { type });
     },
-    [updateGlobalVariable],
+    [updateEnvironmentVariable],
   );
 
   const handleDefaultValueChange = useCallback(
     (varId: string, defaultValue: string) => {
-      updateGlobalVariable(varId, { defaultValue });
+      updateEnvironmentVariable(varId, { defaultValue });
     },
-    [updateGlobalVariable],
+    [updateEnvironmentVariable],
   );
 
   const renderValueInput = (v: GlobalVariable) => {
@@ -104,18 +104,19 @@ export default function GlobalVariablesPanel({ onClose }: Props) {
       <div className={styles.overlay} onClick={onClose} />
       <div className={styles.panel}>
         <div className={styles.header}>
-          <span className={styles.title}>全局变量管理</span>
+          <span className={styles.title}>环境变量管理</span>
           <button className={styles.closeBtn} onClick={onClose} title="关闭">
             ✕
           </button>
         </div>
+        <div className={styles.hint}>环境变量在执行时对所有线程只读，通过 env.xxx 访问</div>
 
         <div className={styles.content}>
-          {globalVariables.length === 0 && (
-            <div className={styles.emptyHint}>暂无全局变量，点击下方按钮添加</div>
+          {environmentVariables.length === 0 && (
+            <div className={styles.emptyHint}>暂无环境变量，点击下方按钮添加</div>
           )}
           
-          {globalVariables.map((v) => (
+          {environmentVariables.map((v) => (
             <div key={v.id} className={styles.varItem}>
               <div className={styles.varItemHeader}>
                 <input
@@ -138,7 +139,7 @@ export default function GlobalVariablesPanel({ onClose }: Props) {
                 </select>
                 <button
                   className={styles.deleteBtn}
-                  onClick={() => removeGlobalVariable(v.id)}
+                  onClick={() => removeEnvironmentVariable(v.id)}
                   title="删除变量"
                 >
                   ×
@@ -151,8 +152,8 @@ export default function GlobalVariablesPanel({ onClose }: Props) {
             </div>
           ))}
 
-          <button className={styles.addBtn} onClick={() => addGlobalVariable()}>
-            + 添加全局变量
+          <button className={styles.addBtn} onClick={() => addEnvironmentVariable()}>
+            + 添加环境变量
           </button>
         </div>
       </div>

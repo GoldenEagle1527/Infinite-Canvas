@@ -5,7 +5,7 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { useFlowStore } from '@/store/useFlowStore';
 import { useParamsCacheStore } from '@/store/useParamsCacheStore';
 import { parseMainFunction, generateMainFunctionTemplate, generatePortRoutingTemplate, parseReturnKeys } from '@/utils/functionParser';
-import type { VariableType, GlobalVariable } from '@/types';
+import type { VariableType, GlobalVariable, ThreadVariable } from '@/types';
 import { PORT_ENUM } from '@/utils/nodeUtils';
 import styles from './SettingsPanel.module.css';
 
@@ -54,29 +54,54 @@ function variableTypeToTsType(type: VariableType): string {
 }
 
 /**
- * 根据全局变量列表生成沙箱 API 的类型声明字符串
+ * 根据环境变量列表和线程变量列表生成沙箱 API 的类型声明字符串
  */
-function buildSandboxDts(globalVariables: GlobalVariable[]): string {
-  // 构建 globals 对象的接口 - 使用严格的类型定义，不包含 setGlobal
-  const globalsProps = globalVariables
+function buildSandboxDts(environmentVariables: GlobalVariable[], threadVariables: ThreadVariable[]): string {
+  // 构建 env 对象的接口（只读环境变量）
+  const envProps = environmentVariables
     .map((gv) => `  readonly ${gv.name}: ${variableTypeToTsType(gv.type)};`)
     .join('\n');
 
+  // 构建 threadVars 对象的精确接口（线程变量）
+  const threadVarProps = threadVariables
+    .map((tv) => `  readonly ${tv.name}: ${variableTypeToTsType(tv.type)};`)
+    .join('\n');
+
   return `
-/** 全局变量对象 - 只读访问，通过独立的 setGlobal() 函数更新 */
-declare const globals: {
-${globalsProps}
-};
-
-/** 更新全局变量的值（独立函数，不是 globals 的方法） */
-declare function setGlobal(name: string, value: any): void;
-
-/** 沙箱内的 console 对象 */
 declare const console: {
   log(...args: any[]): void;
   warn(...args: any[]): void;
   error(...args: any[]): void;
   info(...args: any[]): void;
+};
+
+/** 环境变量（只读，所有线程共享） */
+declare const env: {
+${envProps}
+};
+
+/** 线程变量池（通过 threadVars.xxx 读取） */
+declare const threadVars: {
+${threadVarProps}
+};
+
+/** 更新线程变量 */
+declare function setVar(name: string, value: any): void;
+
+/** 端口路由枚举 */
+declare const Port: {
+  TOP_LEFT: "top-left";
+  TOP: "top-center";
+  TOP_CENTER: "top-center";
+  TOP_RIGHT: "top-right";
+  LEFT: "middle-left";
+  MIDDLE_LEFT: "middle-left";
+  RIGHT: "middle-right";
+  MIDDLE_RIGHT: "middle-right";
+  BOTTOM_LEFT: "bottom-left";
+  BOTTOM: "bottom-center";
+  BOTTOM_CENTER: "bottom-center";
+  BOTTOM_RIGHT: "bottom-right";
 };
 `;
 }
@@ -90,8 +115,19 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     useCallback((s) => s.nodes.find((n) => n.id === nodeId), [nodeId]),
   );
 
-  // 获取全局变量列表（用于类型声明注入和类型推断）
-  const globalVariables = useFlowStore((s) => s.globalVariables);
+  // 获取环境变量列表（用于类型声明注入和类型推断）
+  const environmentVariables = useFlowStore((s) => s.environmentVariables);
+
+  // 获取当前节点所属 event-start 节点的线程变量（向上回溯查找）
+  const ownerThreadVariables = useFlowStore(
+    useCallback(
+      (s) => {
+        const ownerEventStart = s.findOwnerEventStart(nodeId);
+        return ownerEventStart?.data.threadVariables ?? [];
+      },
+      [nodeId],
+    ),
+  );
 
   const [monaco, setMonaco] = useState<Monaco | null>(null);
   const editorRef = useRef<monacoEditor.editor.IStandaloneCodeEditor | null>(null);
@@ -129,8 +165,8 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
         // 同步输入变量
         useFlowStore.getState().syncInputVariablesWithSignature(nodeId, signature.parameters);
         
-        // 新增: 解析return语句并同步输出变量（传入全局变量和函数参数用于类型推断）
-        const returnKeys = parseReturnKeys(code, useFlowStore.getState().globalVariables, signature.parameters);
+        // 新增: 解析return语句并同步输出变量（传入环境变量和函数参数用于类型推断）
+        const returnKeys = parseReturnKeys(code, useFlowStore.getState().environmentVariables, signature.parameters);
         if (returnKeys.length > 0) {
           useFlowStore.getState().syncOutputVariablesWithResult(nodeId, returnKeys);
         }
@@ -152,7 +188,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     return () => clearTimeout(timer);
   }, [code, nodeId, updateNodeData]);
 
-  // 动态注入沙箱 API 的类型声明到 Monaco，使 globals.xxx 有正确类型提示
+  // 动态注入沙箱 API 的类型声明到 Monaco，使 env.xxx 有正确类型提示
   const extraLibDisposableRef = useRef<{ dispose: () => void } | null>(null);
   useEffect(() => {
     if (!monaco) return;
@@ -160,7 +196,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     // 清理上一次的声明
     extraLibDisposableRef.current?.dispose();
 
-    const dts = buildSandboxDts(globalVariables);
+    const dts = buildSandboxDts(environmentVariables, ownerThreadVariables);
     extraLibDisposableRef.current =
       monaco.languages.typescript.javascriptDefaults.addExtraLib(
         dts,
@@ -171,7 +207,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
       extraLibDisposableRef.current?.dispose();
       extraLibDisposableRef.current = null;
     };
-  }, [monaco, globalVariables]);
+  }, [monaco, environmentVariables, ownerThreadVariables]);
 
   const handleChange = useCallback(
     (value: string | undefined) => {
@@ -233,16 +269,16 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
           wordInfo.endColumn,
         );
 
-        // 1. 全局变量提示 globals.xxx
-        if (/(^|[^a-zA-Z0-9_])globals\.$/.test(prefix)) {
-          const globalVariables = useFlowStore.getState().globalVariables;
+        // 1. 环境变量提示 env.xxx
+        if (/(^|[^a-zA-Z0-9_])env\.$/.test(prefix)) {
+          const environmentVariables = useFlowStore.getState().environmentVariables;
 
-          globalVariables.forEach((gv) => {
+          environmentVariables.forEach((gv) => {
             suggestions.push({
               label: gv.name,
               kind: monaco.languages.CompletionItemKind.Variable,
               insertText: gv.name,
-              detail: `Global Variable (${gv.type})`,
+              detail: `Environment Variable (${gv.type})`,
               documentation: `Default: ${gv.defaultValue}`,
               range,
             });
@@ -250,7 +286,43 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
           return { suggestions };
         }
 
-        // 2. Port.xxx 成员提示（所有节点类型）
+        // 2. console.xxx 成员提示
+        if (/(^|[^a-zA-Z0-9_])console\.$/.test(prefix)) {
+          const consoleMethods = [
+            { name: 'log', detail: 'console.log(...args)', doc: '输出普通日志' },
+            { name: 'warn', detail: 'console.warn(...args)', doc: '输出警告日志' },
+            { name: 'error', detail: 'console.error(...args)', doc: '输出错误日志' },
+            { name: 'info', detail: 'console.info(...args)', doc: '输出信息日志' },
+          ];
+          consoleMethods.forEach((m) => {
+            suggestions.push({
+              label: m.name,
+              kind: monaco.languages.CompletionItemKind.Method,
+              insertText: m.name,
+              detail: m.detail,
+              documentation: m.doc,
+              range,
+            });
+          });
+          return { suggestions };
+        }
+
+        // 3. 线程变量提示 threadVars.xxx
+        if (/(^|[^a-zA-Z0-9_])threadVars\.$/.test(prefix)) {
+          ownerThreadVariables.forEach((tv) => {
+            suggestions.push({
+              label: tv.name,
+              kind: monaco.languages.CompletionItemKind.Property,
+              insertText: tv.name,
+              detail: `Thread Variable (${tv.type})`,
+              documentation: `Default: ${tv.defaultValue}`,
+              range,
+            });
+          });
+          return { suggestions };
+        }
+
+        // 4. Port.xxx 成员提示（所有节点类型）
         if (/(^|[^a-zA-Z0-9_])Port\.$/.test(prefix)) {
           // 添加所有 Port 枚举成员
           Object.keys(PORT_ENUM).forEach((key) => {
@@ -267,7 +339,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
           return { suggestions };
         }
 
-        // 3. 根级提示
+        // 5. 根级提示
         if (!prefix.endsWith('.')) {
           // 输入变量
           node.data.inputVars?.forEach((iv) => {
@@ -291,13 +363,23 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
             range,
           });
 
-          // 全局变量对象
+          // 环境变量对象
           suggestions.push({
-            label: 'globals',
+            label: 'env',
             kind: monaco.languages.CompletionItemKind.Class,
-            insertText: 'globals',
-            detail: 'Global Variables Object',
-            documentation: 'Access global variables via globals.variableName',
+            insertText: 'env',
+            detail: 'Environment Variables Object',
+            documentation: '访问环境变量（只读），例如: env.variableName',
+            range,
+          });
+
+          // 线程变量对象
+          suggestions.push({
+            label: 'threadVars',
+            kind: monaco.languages.CompletionItemKind.Class,
+            insertText: 'threadVars',
+            detail: 'Thread Variables Object',
+            documentation: '访问线程变量，例如: threadVars.variableName',
             range,
           });
 
@@ -322,13 +404,13 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
           // 沙箱 API
           suggestions.push(
             {
-              label: 'setGlobal',
+              label: 'setVar',
               kind: monaco.languages.CompletionItemKind.Function,
-              insertText: 'setGlobal("${1:name}", ${2:value})',
+              insertText: 'setVar("${1:name}", ${2:value})',
               insertTextRules:
                 monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-              detail: 'Update Global Variable',
-              documentation: 'setGlobal(name, value) - Update a global variable value',
+              detail: 'Update Thread Variable',
+              documentation: 'setVar(name, value) - 更新线程变量',
               range,
             },
             {
@@ -349,7 +431,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     return () => {
       disposable.dispose();
     };
-  }, [monaco, node]);
+  }, [monaco, node, ownerThreadVariables]);
 
   // 判断是否需要显示模板按钮
   const shouldShowTemplateButton = !code || !parseError || parseError === '未找到有效的main函数声明';
@@ -405,6 +487,8 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
             fixedOverflowWidgets: true,
             suggestOnTriggerCharacters: true,
             overflowWidgetsDomNode: overflowDomRef.current,
+            // 禁用基于文档词汇的补全建议，避免 threadVars./env./Port. 时混入无关单词
+            wordBasedSuggestions: 'off',
             // 自动格式化配置
             formatOnPaste: true,
             formatOnType: true,
@@ -425,6 +509,20 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
               noEmit: true,
               esModuleInterop: true,
               allowJs: true,
+            });
+
+            // 禁用 TypeScript 语言服务的内置补全，完全依赖自定义 completion provider
+            // 这样 threadVars./env./Port. 等上下文不会被内置补全混入无关建议
+            monaco.languages.typescript.javascriptDefaults.setModeConfiguration({
+              completionItems: false,
+              hovers: true,
+              documentSymbols: true,
+              definitions: true,
+              references: true,
+              documentHighlights: true,
+              rename: true,
+              diagnostics: true,
+              signatureHelp: true,
             });
           }}
         />

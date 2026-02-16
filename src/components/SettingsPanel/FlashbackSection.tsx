@@ -12,17 +12,18 @@ export default function FlashbackSection({ nodeId, config }: Props) {
   const updateNodeData = useFlowStore((s) => s.updateNodeData);
   const setFlashbackLink = useFlowStore((s) => s.setFlashbackLink);
   const nodes = useFlowStore((s) => s.nodes);
+  const getReachableNodesFromEventStart = useFlowStore((s) => s.getReachableNodesFromEventStart);
 
   const currentConfig: FlashbackConfig = config ?? {
     targetSource: { type: 'static', beaconNodeId: '' },
     maxJumps: 10,
   };
 
-  // 收集所有信标节点供选择
-  const beaconNodes = useMemo(
-    () => nodes.filter((n) => n.data.nodeType === 'beacon'),
-    [nodes],
-  );
+  // 收集同线程内的信标节点供选择
+  const beaconNodes = useMemo(() => {
+    const reachableIds = getReachableNodesFromEventStart(nodeId);
+    return nodes.filter((n) => n.data.nodeType === 'beacon' && reachableIds.has(n.id));
+  }, [nodes, nodeId, getReachableNodesFromEventStart]);
 
   // 获取上游可引用的节点（用于动态模式）
   const getUpstreamNodes = useFlowStore((s) => s.getUpstreamNodes);
@@ -112,7 +113,7 @@ export default function FlashbackSection({ nodeId, config }: Props) {
             </select>
             {beaconNodes.length === 0 && (
               <span style={{ fontSize: '11px', color: 'var(--status-error)', marginTop: '4px' }}>
-                画布中没有信标节点，请先添加一个信标
+                当前执行线路内没有信标节点，闪回只能跳转到同一 event-start 下游的信标
               </span>
             )}
           </div>

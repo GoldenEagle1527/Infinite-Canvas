@@ -6,6 +6,7 @@ import OutputVarsSection from './OutputVarsSection';
 import CodeEditorSection from './CodeEditorSection';
 import BeaconSection from './BeaconSection';
 import FlashbackSection from './FlashbackSection';
+import ThreadVariablesSection from './ThreadVariablesSection';
 import styles from './SettingsPanel.module.css';
 
 /** 节点类型的中文标签 */
@@ -69,7 +70,10 @@ export default function SettingsPanel() {
                 config={selectedNode.data.flashbackConfig}
               />
             ) : selectedNode.data.nodeType === 'event-start' ? (
-              <OutputVarsSection nodeId={selectedNode.id} />
+              <>
+                <ThreadVariablesSection nodeId={selectedNode.id} />
+                <OutputVarsSection nodeId={selectedNode.id} />
+              </>
             ) : (
               /* normal 节点：输入变量 → 代码 → 输出变量 */
               <>

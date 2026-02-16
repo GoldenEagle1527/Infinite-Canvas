@@ -9,6 +9,7 @@ export type {
   InputVariableSource,
   OutputVariable,
   GlobalVariable,
+  ThreadVariable,
   NodeType,
   NodeExecutionStatus,
   BeaconConfig,
@@ -26,6 +27,11 @@ export type {
   NodeOutputResults,
   ExecutionContext,
   ExecutionLog,
+  ExecutionThread,
+  WorkerStartMessage,
+  WorkerStopMessage,
+  WorkerInMessage,
+  WorkerOutMessage,
 } from './execution';
 
 // 主题相关类型

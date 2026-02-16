@@ -23,10 +23,10 @@ export default function FloatingMenu() {
   return (
     <>
       <div className={styles.container}>
-        <button 
+        <button
           className={`${styles.menuItem} ${showGlobalVars ? styles.active : ''}`}
           onClick={() => setShowGlobalVars(true)}
-          data-tooltip="全局变量"
+          data-tooltip="环境变量"
         >
           <span className={styles.icon}>𝑥</span>
         </button>

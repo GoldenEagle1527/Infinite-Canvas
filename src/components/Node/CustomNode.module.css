@@ -157,3 +157,37 @@
     opacity: 0.8;
   }
 }
+
+/* ---- event-start 执行按钮 ---- */
+.executeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--node-event-start, #22c55e) 15%, transparent);
+  color: var(--node-event-start, #22c55e);
+  font-size: 10px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+  margin-left: 4px;
+  padding: 0;
+  line-height: 1;
+}
+
+.executeBtn:hover {
+  background: color-mix(in srgb, var(--node-event-start, #22c55e) 30%, transparent);
+  transform: scale(1.1);
+}
+
+.executeBtnRunning {
+  color: var(--status-error, #ef4444);
+  background: color-mix(in srgb, var(--status-error, #ef4444) 15%, transparent);
+}
+
+.executeBtnRunning:hover {
+  background: color-mix(in srgb, var(--status-error, #ef4444) 30%, transparent);
+}

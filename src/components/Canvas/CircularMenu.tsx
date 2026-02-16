@@ -10,7 +10,7 @@ interface CircularMenuProps {
 }
 
 const MENU_ITEMS: { type: NodeType; icon: string; label: string }[] = [
-  { type: 'normal', icon: '⬜', label: '普通' },
+  { type: 'normal', icon: '✨', label: '普通' },
   { type: 'event-start', icon: '▶', label: '开始' },
   { type: 'beacon', icon: '📍', label: '信标' },
   { type: 'flashback', icon: '⚡', label: '闪回' },

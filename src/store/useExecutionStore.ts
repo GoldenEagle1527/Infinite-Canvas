@@ -1,9 +1,13 @@
 import { create } from 'zustand';
-import type { ExecutionContext, ExecutionLog } from '@/types';
+import type { ExecutionContext, ExecutionLog, ExecutionThread } from '@/types';
 
 interface ExecutionStore {
   context: ExecutionContext;
   isRunning: boolean;
+
+  // 线程管理
+  threads: ExecutionThread[];
+  threadVars: Record<string, Record<string, any>>;  // threadId -> { varName: value }
 
   // 执行控制
   startExecution: () => void;
@@ -13,7 +17,6 @@ interface ExecutionStore {
   setCurrentNode: (nodeId: string | null) => void;
   addLog: (log: ExecutionLog) => void;
   setNodeOutput: (nodeId: string, outputs: Record<string, unknown>) => void;
-  setGlobalVar: (name: string, value: unknown) => void;
   setError: (error: string) => void;
   setCompleted: () => void;
 
@@ -24,12 +27,18 @@ interface ExecutionStore {
   // 重置
   resetExecution: () => void;
   clearLogs: () => void;
+
+  // 线程操作
+  addThread: (thread: ExecutionThread) => void;
+  updateThread: (threadId: string, updates: Partial<ExecutionThread>) => void;
+  clearThreads: () => void;
+  setThreadVar: (threadId: string, name: string, value: any) => void;
+  initThreadVars: (threadId: string, vars: Record<string, any>) => void;
 }
 
 function createInitialContext(): ExecutionContext {
   return {
     nodeOutputs: {},
-    globalVars: {},
     logs: [],
     currentNodeId: null,
     status: 'idle',
@@ -41,6 +50,8 @@ function createInitialContext(): ExecutionContext {
 export const useExecutionStore = create<ExecutionStore>((set) => ({
   context: createInitialContext(),
   isRunning: false,
+  threads: [],
+  threadVars: {},
 
   startExecution: () => {
     set({
@@ -88,18 +99,6 @@ export const useExecutionStore = create<ExecutionStore>((set) => ({
         nodeOutputs: {
           ...state.context.nodeOutputs,
           [nodeId]: outputs,
-        },
-      },
-    }));
-  },
-
-  setGlobalVar: (name, value) => {
-    set((state) => ({
-      context: {
-        ...state.context,
-        globalVars: {
-          ...state.context.globalVars,
-          [name]: value,
         },
       },
     }));
@@ -165,6 +164,8 @@ export const useExecutionStore = create<ExecutionStore>((set) => ({
     set({
       context: createInitialContext(),
       isRunning: false,
+      threads: [],
+      threadVars: {},
     });
   },
 
@@ -173,6 +174,45 @@ export const useExecutionStore = create<ExecutionStore>((set) => ({
       context: {
         ...state.context,
         logs: [],
+      },
+    }));
+  },
+
+  addThread: (thread) => {
+    set((state) => ({
+      threads: [...state.threads, thread],
+    }));
+  },
+
+  updateThread: (threadId, updates) => {
+    set((state) => ({
+      threads: state.threads.map((t) =>
+        t.threadId === threadId ? { ...t, ...updates } : t,
+      ),
+    }));
+  },
+
+  clearThreads: () => {
+    set({ threads: [], threadVars: {} });
+  },
+
+  setThreadVar: (threadId, name, value) => {
+    set((state) => ({
+      threadVars: {
+        ...state.threadVars,
+        [threadId]: {
+          ...(state.threadVars[threadId] ?? {}),
+          [name]: value,
+        },
+      },
+    }));
+  },
+
+  initThreadVars: (threadId, vars) => {
+    set((state) => ({
+      threadVars: {
+        ...state.threadVars,
+        [threadId]: { ...vars },
       },
     }));
   },

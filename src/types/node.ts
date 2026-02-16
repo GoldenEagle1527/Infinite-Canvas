@@ -35,7 +35,8 @@ export interface InputVariable {
 export type InputVariableSource =
   | { type: 'manual'; value: string }                          // 手动填写默认值
   | { type: 'upstream'; nodeId: string; variableName: string } // 引用上游节点输出
-  | { type: 'global'; variableName: string };                  // 引用画布全局变量
+  | { type: 'env'; variableName: string }                      // 环境变量
+  | { type: 'threadVar'; variableName: string };               // 新增：引用线程变量池
 
 // 输出变量
 export interface OutputVariable {
@@ -51,6 +52,14 @@ export interface GlobalVariable {
   name: string;
   type: VariableType;     // 变量类型
   defaultValue: string;   // JSON 字符串
+}
+
+// 线程变量定义（event-start 节点的变量池）
+export interface ThreadVariable {
+  id: string;
+  name: string;
+  type: VariableType;
+  defaultValue: string;  // JSON 字符串
 }
 
 // 节点类型
@@ -92,6 +101,8 @@ export interface NodeData {
   // 类型特有配置
   beaconConfig?: BeaconConfig;
   flashbackConfig?: FlashbackConfig;
+  // 新增：线程变量池（仅 event-start 节点使用）
+  threadVariables?: ThreadVariable[];
 }
 
 // Edge 数据
@@ -108,7 +119,7 @@ export interface FlowDocument {
   version: string;
   nodes: FlowNode[];
   edges: FlowEdge[];
-  globalVariables: GlobalVariable[];
+  environmentVariables: GlobalVariable[];
   viewport: { x: number; y: number; zoom: number };
   metadata: {
     name: string;

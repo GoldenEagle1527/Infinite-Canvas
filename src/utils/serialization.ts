@@ -6,15 +6,15 @@ import type { FlowNode, FlowEdge, FlowDocument, GlobalVariable } from '@/types';
 export function serializeFlow(
   nodes: FlowNode[],
   edges: FlowEdge[],
-  globalVariables: GlobalVariable[],
+  environmentVariables: GlobalVariable[],
   viewport: { x: number; y: number; zoom: number },
   name: string = 'Untitled Flow',
 ): string {
   const doc: FlowDocument = {
-    version: '1.0.0',
+    version: '2.0.0',
     nodes,
     edges,
-    globalVariables,
+    environmentVariables,
     viewport,
     metadata: {
       name,
@@ -48,11 +48,11 @@ export function deserializeFlow(json: string): FlowDocument {
     };
   }
 
-  if (!doc.globalVariables) {
-    doc.globalVariables = [];
+  if (!doc.environmentVariables) {
+    doc.environmentVariables = [];
   }
 
-  // 迁移：将旧的 loop 节点转换为 normal 节点
+  // 迁移：将旧的 loop 节点转换为 normal 节点（保留此迁移，因为可能有更老的文件）
   for (const node of doc.nodes) {
     if ((node.data as any).nodeType === 'loop') {
       node.data.nodeType = 'normal';

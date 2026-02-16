@@ -26,7 +26,7 @@ interface FlowStore {
   // 状态
   nodes: FlowNode[];
   edges: FlowEdge[];
-  globalVariables: GlobalVariable[];
+  environmentVariables: GlobalVariable[];
   selectedNodeId: string | null;
 
   // ReactFlow 回调
@@ -58,10 +58,15 @@ interface FlowStore {
   syncInputVariablesWithSignature: (nodeId: string, params: ParameterInfo[]) => void;
   syncOutputVariablesWithResult: (nodeId: string, outputKeys: Array<string | { name: string; type: import('@/types').VariableType }>) => void;
 
-  // 全局变量操作
-  addGlobalVariable: () => void;
-  removeGlobalVariable: (varId: string) => void;
-  updateGlobalVariable: (varId: string, updates: Partial<GlobalVariable>) => void;
+  // 环境变量操作
+  addEnvironmentVariable: () => void;
+  removeEnvironmentVariable: (varId: string) => void;
+  updateEnvironmentVariable: (varId: string, updates: Partial<GlobalVariable>) => void;
+
+  // 线程变量池操作（event-start 节点）
+  addThreadVariable: (nodeId: string) => void;
+  removeThreadVariable: (nodeId: string, varId: string) => void;
+  updateThreadVariable: (nodeId: string, varId: string, updates: Partial<import('@/types').ThreadVariable>) => void;
 
   // 执行状态
   setNodeExecutionStatus: (nodeId: string, status: NodeExecutionStatus) => void;
@@ -70,16 +75,19 @@ interface FlowStore {
   // 画布操作
   getUpstreamNodes: (nodeId: string) => FlowNode[];
   findEventStartNode: () => FlowNode | undefined;
+  findAllEventStartNodes: () => FlowNode[];
+  findOwnerEventStart: (nodeId: string) => FlowNode | undefined;
+  getReachableNodesFromEventStart: (nodeId: string) => Set<string>;
 
   // 序列化
-  setFlow: (nodes: FlowNode[], edges: FlowEdge[], globalVariables?: GlobalVariable[]) => void;
+  setFlow: (nodes: FlowNode[], edges: FlowEdge[], environmentVariables?: GlobalVariable[]) => void;
 }
 
 export const useFlowStore = create<FlowStore>((set, get) => ({
   // 初始状态
   nodes: [],
   edges: [],
-  globalVariables: [],
+  environmentVariables: [],
   selectedNodeId: null,
 
   // ReactFlow 回调
@@ -177,9 +185,61 @@ export const useFlowStore = create<FlowStore>((set, get) => ({
           y: node.position.y + 50,
         },
         data: { ...node.data },
-        selected: false,
+        selected: true,
       };
     });
+
+    // 修复闪回节点的信标引用：如果目标信标也在复制范围内，则映射到新ID
+    for (const newNode of newNodes) {
+      if (newNode.data.nodeType === 'flashback' && newNode.data.flashbackConfig) {
+        const config = newNode.data.flashbackConfig;
+        if (config.targetSource.type === 'static' && config.targetSource.beaconNodeId) {
+          const newBeaconId = idMapping.get(config.targetSource.beaconNodeId);
+          if (newBeaconId) {
+            // 目标信标也被复制了，更新引用到新的信标ID
+            newNode.data = {
+              ...newNode.data,
+              flashbackConfig: {
+                ...config,
+                targetSource: { type: 'static', beaconNodeId: newBeaconId },
+              },
+            };
+          }
+          // 如果目标信标不在复制范围内，保持原ID（用户需要手动重新绑定）
+        }
+        // dynamic 类型的 targetSource 中如果引用了被复制的节点ID，也需要映射
+        if (config.targetSource.type === 'dynamic' && config.targetSource.nodeId) {
+          const newNodeId = idMapping.get(config.targetSource.nodeId);
+          if (newNodeId) {
+            newNode.data = {
+              ...newNode.data,
+              flashbackConfig: {
+                ...config,
+                targetSource: {
+                  type: 'dynamic',
+                  nodeId: newNodeId,
+                  variableName: config.targetSource.variableName
+                },
+              },
+            };
+          }
+        }
+      }
+      
+      // 同时修复输入变量中的 upstream 引用
+      if (newNode.data.inputVars.length > 0) {
+        const updatedInputVars = newNode.data.inputVars.map((iv) => {
+          if (iv.source.type === 'upstream' && iv.source.nodeId) {
+            const newSourceId = idMapping.get(iv.source.nodeId);
+            if (newSourceId) {
+              return { ...iv, source: { ...iv.source, nodeId: newSourceId } };
+            }
+          }
+          return iv;
+        });
+        newNode.data = { ...newNode.data, inputVars: updatedInputVars };
+      }
+    }
 
     // 复制节点之间的内部连线
     const internalEdges = edges.filter(
@@ -193,7 +253,13 @@ export const useFlowStore = create<FlowStore>((set, get) => ({
     }));
 
     set((state) => ({
-      nodes: [...state.nodes, ...newNodes],
+      // 取消原有节点的选中状态，添加新节点并选中
+      nodes: [
+        ...state.nodes.map((node) =>
+          nodeIds.includes(node.id) ? { ...node, selected: false } : node
+        ),
+        ...newNodes
+      ],
       edges: [...state.edges, ...newEdges],
     }));
   },
@@ -408,8 +474,8 @@ export const useFlowStore = create<FlowStore>((set, get) => ({
     });
   },
 
-  // 全局变量操作
-  addGlobalVariable: () => {
+  // 环境变量操作
+  addEnvironmentVariable: () => {
     const newVar: GlobalVariable = {
       id: generateVarId(),
       name: 'globalVar',
@@ -417,20 +483,81 @@ export const useFlowStore = create<FlowStore>((set, get) => ({
       defaultValue: '""',
     };
     set((state) => ({
-      globalVariables: [...state.globalVariables, newVar],
+      environmentVariables: [...state.environmentVariables, newVar],
     }));
   },
 
-  removeGlobalVariable: (varId) => {
+  removeEnvironmentVariable: (varId) => {
     set((state) => ({
-      globalVariables: state.globalVariables.filter((v) => v.id !== varId),
+      environmentVariables: state.environmentVariables.filter((v) => v.id !== varId),
     }));
   },
 
-  updateGlobalVariable: (varId, updates) => {
+  updateEnvironmentVariable: (varId, updates) => {
     set((state) => ({
-      globalVariables: state.globalVariables.map((v) =>
+      environmentVariables: state.environmentVariables.map((v) =>
         v.id === varId ? { ...v, ...updates } : v,
+      ),
+    }));
+  },
+
+  // 线程变量池操作
+  addThreadVariable: (nodeId) => {
+    set((state) => ({
+      nodes: state.nodes.map((n) =>
+        n.id === nodeId
+          ? {
+              ...n,
+              data: {
+                ...n.data,
+                threadVariables: [
+                  ...(n.data.threadVariables ?? []),
+                  {
+                    id: generateVarId(),
+                    name: '',
+                    type: 'string' as const,
+                    defaultValue: '',
+                  },
+                ],
+              },
+            }
+          : n,
+      ),
+    }));
+  },
+
+  removeThreadVariable: (nodeId, varId) => {
+    set((state) => ({
+      nodes: state.nodes.map((n) =>
+        n.id === nodeId
+          ? {
+              ...n,
+              data: {
+                ...n.data,
+                threadVariables: (n.data.threadVariables ?? []).filter(
+                  (v) => v.id !== varId,
+                ),
+              },
+            }
+          : n,
+      ),
+    }));
+  },
+
+  updateThreadVariable: (nodeId, varId, updates) => {
+    set((state) => ({
+      nodes: state.nodes.map((n) =>
+        n.id === nodeId
+          ? {
+              ...n,
+              data: {
+                ...n.data,
+                threadVariables: (n.data.threadVariables ?? []).map((v) =>
+                  v.id === varId ? { ...v, ...updates } : v,
+                ),
+              },
+            }
+          : n,
       ),
     }));
   },
@@ -500,8 +627,95 @@ export const useFlowStore = create<FlowStore>((set, get) => ({
     return nodes.find((n) => n.data.nodeType === 'event-start');
   },
 
+  findAllEventStartNodes: () => {
+    const { nodes } = get();
+    return nodes.filter((n) => n.data.nodeType === 'event-start');
+  },
+
+  findOwnerEventStart: (nodeId) => {
+    const { nodes, edges } = get();
+    const visited = new Set<string>();
+    const queue = [nodeId];
+
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      if (visited.has(currentId)) continue;
+      visited.add(currentId);
+
+      const currentNode = nodes.find((n) => n.id === currentId);
+      if (currentNode?.data.nodeType === 'event-start') {
+        return currentNode;
+      }
+
+      // 查找所有上游节点（不跟随闪回连线）
+      const upstreamEdges = edges.filter((e) => e.target === currentId && !e.data?.isFlashbackLink);
+      for (const edge of upstreamEdges) {
+        if (!visited.has(edge.source)) {
+          queue.push(edge.source);
+        }
+      }
+    }
+
+    return undefined;
+  },
+
+  getReachableNodesFromEventStart: (nodeId) => {
+    const { nodes, edges } = get();
+    
+    // 找到该节点所属的 event-start（向上回溯）
+    const visited = new Set<string>();
+    const queue = [nodeId];
+    let eventStartId: string | null = null;
+    
+    // 向上查找 event-start
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      if (visited.has(currentId)) continue;
+      visited.add(currentId);
+      
+      const currentNode = nodes.find((n) => n.id === currentId);
+      if (currentNode?.data.nodeType === 'event-start') {
+        eventStartId = currentId;
+        break;
+      }
+      
+      // 查找所有上游节点（不跟随闪回连线）
+      const upstreamEdges = edges.filter((e) => e.target === currentId && !e.data?.isFlashbackLink);
+      for (const edge of upstreamEdges) {
+        if (!visited.has(edge.source)) {
+          queue.push(edge.source);
+        }
+      }
+    }
+    
+    // 如果没找到 event-start，返回空集合
+    if (!eventStartId) {
+      return new Set<string>();
+    }
+    
+    // 从 event-start 向下计算所有可达节点（不跟随闪回连线）
+    const reachable = new Set<string>();
+    const downQueue = [eventStartId];
+    
+    while (downQueue.length > 0) {
+      const currentId = downQueue.shift()!;
+      if (reachable.has(currentId)) continue;
+      reachable.add(currentId);
+      
+      // 获取所有非闪回连线的下游节点
+      const downstreamEdges = edges.filter((e) => e.source === currentId && !e.data?.isFlashbackLink);
+      for (const edge of downstreamEdges) {
+        if (!reachable.has(edge.target)) {
+          downQueue.push(edge.target);
+        }
+      }
+    }
+    
+    return reachable;
+  },
+
   // 序列化
-  setFlow: (nodes, edges, globalVariables = []) => {
-    set({ nodes, edges, globalVariables, selectedNodeId: null });
+  setFlow: (nodes, edges, environmentVariables = []) => {
+    set({ nodes, edges, environmentVariables, selectedNodeId: null });
   },
 }));

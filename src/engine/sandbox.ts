@@ -2,7 +2,7 @@
  * JS 代码沙箱执行器
  *
  * 使用 `new Function` 构造器在受限环境中执行用户编写的 JS 代码。
- * 提供 setGlobal / console 等 API 供用户代码调用。
+ * 提供 env(只读环境变量) / vars+setVar(线程变量) / console 等 API 供用户代码调用。
  * 用户代码必须定义 main 函数，执行时调用 main 函数并从返回值提取输出变量。
  */
 
@@ -13,8 +13,8 @@ export interface SandboxResult {
   outputs: Record<string, any>;
   /** 沙箱内 console.log / warn / error 产生的日志 */
   logs: string[];
-  /** 用户通过 setGlobal(name, value) 更新的全局变量 */
-  globalUpdates: Record<string, any>;
+  /** 用户通过 setVar(name, value) 更新的线程变量 */
+  varUpdates: Record<string, any>;
 }
 
 /**
@@ -22,22 +22,24 @@ export interface SandboxResult {
  *
  * @param code - 用户编写的 JS 代码（必须包含 main 函数定义）
  * @param inputVars - 输入变量（已解析的值），key 为变量名
- * @param globalVars - 当前全局变量快照
+ * @param envVars - 环境变量快照（只读）
+ * @param threadVars - 线程变量快照（可通过 setVar 修改）
  * @param onLog - 可选的实时日志回调函数
- * @param extraSandboxVars - 可选的额外沙箱变量（保留以供扩展，现已内置 Port 枚举）
- * @returns 执行结果，包含 outputs / logs / globalUpdates
+ * @param extraSandboxVars - 可选的额外沙箱变量
+ * @returns 执行结果，包含 outputs / logs / varUpdates
  * @throws 当用户代码执行出错或未定义 main 函数时抛出异常
  */
 export async function executeInSandbox(
   code: string,
   inputVars: Record<string, any>,
-  globalVars: Record<string, any>,
+  envVars: Record<string, any>,
+  threadVars: Record<string, any>,
   onLog?: (message: string) => void,
   extraSandboxVars?: Record<string, any>,
 ): Promise<SandboxResult> {
   const logs: string[] = [];
   let outputs: Record<string, any> = {};
-  const globalUpdates: Record<string, any> = {};
+  const varUpdates: Record<string, any> = {};
 
   // 受限的 console 对象
   const sandboxConsole = {
@@ -63,38 +65,48 @@ export async function executeInSandbox(
     },
   };
 
-  // setGlobal —— 用户在代码中更新全局变量
-  const setGlobal = (name: string, value: any) => {
-    globalUpdates[name] = value;
-  };
+  // env —— 只读环境变量（冻结对象）
+  const envProxy = Object.freeze({ ...envVars });
 
-  // 只读的 globals 代理（浅拷贝，防止用户直接修改原对象）
-  // 添加友好的错误提示，捕获常见的误用模式
-  const globalsProxy = new Proxy({ ...globalVars }, {
+  // threadVars —— 线程变量的可读代理（浅拷贝）
+  const threadVarsSnapshot = { ...threadVars };
+  const threadVarsProxy = new Proxy(threadVarsSnapshot, {
     get(target, prop) {
-      if (prop === 'setGlobal') {
+      if (prop === 'setVar') {
         throw new Error(
-          '❌ 使用错误: globals.setGlobal 不存在\n' +
-          '✅ 正确用法: setGlobal("变量名", 值)\n' +
-          '   例如: setGlobal("i", globals.i + 1)\n' +
-          '   说明: globals 对象是只读的，用于访问全局变量；setGlobal 是独立函数，用于更新全局变量'
+          '❌ 使用错误: threadVars.setVar 不存在\n' +
+          '✅ 正确用法: setVar("变量名", 值)\n' +
+          '   例如: setVar("counter", threadVars.counter + 1)\n' +
+          '   说明: threadVars 对象用于读取线程变量；setVar 是独立函数，用于更新线程变量'
         );
       }
       return target[prop as keyof typeof target];
-    }
+    },
+    set(_target, prop, _value) {
+      throw new Error(
+        `❌ 不能直接赋值 threadVars.${String(prop)}\n` +
+        `✅ 正确用法: setVar("${String(prop)}", 值)`
+      );
+    },
   });
 
+  // setVar —— 用户在代码中更新线程变量
+  const setVar = (name: string, value: any) => {
+    threadVarsSnapshot[name] = value;  // 更新本地快照（同一次执行内后续读取能看到新值）
+    varUpdates[name] = value;
+  };
+
   try {
-    // 构建包装函数 —— 执行用户代码并返回 main 函数引用
-    // Port 枚举始终注入，额外的沙箱变量可选
+    // 构建包装函数
     const extraVarNames = Object.keys(extraSandboxVars || {});
     const extraVarValues = Object.values(extraSandboxVars || {});
     
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const wrapperFn = new Function(
       'console',
-      'setGlobal',
-      'globals',
+      'env',
+      'threadVars',
+      'setVar',
       'Port',
       ...extraVarNames,
       `
@@ -108,8 +120,8 @@ export async function executeInSandbox(
       `,
     );
 
-    // 获取 main 函数引用 - Port 枚举始终传入
-    const mainFn = wrapperFn(sandboxConsole, setGlobal, globalsProxy, PORT_ENUM, ...extraVarValues);
+    // 获取 main 函数引用
+    const mainFn = wrapperFn(sandboxConsole, envProxy, threadVarsProxy, setVar, PORT_ENUM, ...extraVarValues);
 
     // 调用 main 函数，按顺序传入输入变量值
     const paramValues = Object.values(inputVars);
@@ -117,19 +129,15 @@ export async function executeInSandbox(
 
     // 从返回值提取输出变量
     if (result !== undefined && result !== null && typeof result === 'object') {
-      // 返回对象作为输出
       outputs = { ...result };
     } else if (result !== undefined && result !== null) {
-      // 非对象返回值，包装为 { result: value }
       outputs = { result: result };
     } else {
-      // 无返回值
       outputs = {};
     }
   } catch (error) {
-    // 重新抛出异常，保持原始错误信息
     throw error;
   }
 
-  return { outputs, logs, globalUpdates };
+  return { outputs, logs, varUpdates };
 }

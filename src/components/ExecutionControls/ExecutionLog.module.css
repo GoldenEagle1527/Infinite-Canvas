@@ -242,3 +242,20 @@
 :global([data-theme='dark']) .level_error {
   background: rgba(255, 59, 48, 0.08);
 }
+
+/* ---- 线程标签 ---- */
+.threadTag {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: #fff;
+  margin-right: 4px;
+  white-space: nowrap;
+  max-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  font-weight: 500;
+}

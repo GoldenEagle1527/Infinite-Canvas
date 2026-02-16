@@ -27,7 +27,7 @@ export function useAutoSave() {
       const currentState = JSON.stringify({
         nodes: state.nodes,
         edges: state.edges,
-        globalVariables: state.globalVariables,
+        environmentVariables: state.environmentVariables,
       });
 
       // 如果状态没有变化，跳过
@@ -45,14 +45,14 @@ export function useAutoSave() {
       // 设置新的 1 秒防抖定时器
       saveTimerRef.current = setTimeout(async () => {
         try {
-          const { nodes, edges, globalVariables } = useFlowStore.getState();
+          const { nodes, edges, environmentVariables } = useFlowStore.getState();
           const viewport = { x: 0, y: 0, zoom: 1 };
 
           // 保存 flow 文件
           const flowSaveSuccess = await useProjectStore.getState().saveCurrentProject(
             nodes,
             edges,
-            globalVariables,
+            environmentVariables,
             viewport
           );
 

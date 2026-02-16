@@ -103,6 +103,7 @@ export function createDefaultNodeData(nodeType: NodeType, label?: string): NodeD
       baseData.outputVars = [
         { id: generateVarId(), name: 'trigger', type: 'boolean', description: '触发信号' },
       ];
+      baseData.threadVariables = [];  // 新增：初始化空的线程变量池
       break;
 
     case 'beacon':
