@@ -267,3 +267,162 @@ export async function saveParamsCache(
   
   await fs.writeFile(cachePath, cacheData, 'utf-8');
 }
+
+/**
+ * 工作流版本类型定义（与前端保持一致）
+ */
+interface WorkflowVersion {
+  id: string;
+  projectId: string;
+  versionNumber: number;
+  description: string;
+  publishedAt: string;
+  snapshot: {
+    nodes: any[];
+    edges: any[];
+    environmentVariables: any[];
+  };
+}
+
+/**
+ * 确保项目的 versions 目录存在
+ */
+async function ensureVersionsDirectory(projectsDir: string, projectId: string): Promise<string> {
+  const versionsPath = path.join(projectsDir, projectId, 'versions');
+  try {
+    await fs.access(versionsPath);
+  } catch {
+    await fs.mkdir(versionsPath, { recursive: true });
+  }
+  return versionsPath;
+}
+
+/**
+ * 生成版本 ID
+ */
+function generateVersionId(projectId: string, versionNumber: number): string {
+  return `wf-${projectId}-v${versionNumber}`;
+}
+
+/**
+ * 获取下一个版本号
+ */
+export async function getNextVersionNumber(
+  projectsDir: string,
+  projectId: string
+): Promise<number> {
+  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
+  
+  try {
+    const files = await fs.readdir(versionsPath);
+    const versionFiles = files.filter(f => f.startsWith(`wf-${projectId}-v`) && f.endsWith('.json'));
+    
+    if (versionFiles.length === 0) {
+      return 1;
+    }
+    
+    const versionNumbers = versionFiles.map(f => {
+      const match = f.match(/v(\d+)\.json$/);
+      return match ? parseInt(match[1], 10) : 0;
+    });
+    
+    return Math.max(...versionNumbers) + 1;
+  } catch {
+    return 1;
+  }
+}
+
+/**
+ * 获取项目的版本列表
+ */
+export async function listVersions(
+  projectsDir: string,
+  projectId: string
+): Promise<WorkflowVersion[]> {
+  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
+  
+  try {
+    const files = await fs.readdir(versionsPath);
+    const versionFiles = files.filter(f => f.startsWith(`wf-${projectId}-v`) && f.endsWith('.json'));
+    
+    const versions: WorkflowVersion[] = [];
+    
+    for (const file of versionFiles) {
+      try {
+        const filePath = path.join(versionsPath, file);
+        const content = await fs.readFile(filePath, 'utf-8');
+        const version = JSON.parse(content) as WorkflowVersion;
+        versions.push(version);
+      } catch (error) {
+        console.warn(`Failed to load version file: ${file}`, error);
+      }
+    }
+    
+    // 按发布时间降序排序
+    versions.sort((a, b) =>
+      new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
+    );
+    
+    return versions;
+  } catch (error) {
+    console.error('Failed to list versions:', error);
+    return [];
+  }
+}
+
+/**
+ * 保存新版本
+ */
+export async function saveVersion(
+  projectsDir: string,
+  projectId: string,
+  description: string,
+  snapshot: { nodes: any[]; edges: any[]; environmentVariables: any[] }
+): Promise<WorkflowVersion> {
+  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
+  const versionNumber = await getNextVersionNumber(projectsDir, projectId);
+  const versionId = generateVersionId(projectId, versionNumber);
+  
+  const version: WorkflowVersion = {
+    id: versionId,
+    projectId,
+    versionNumber,
+    description,
+    publishedAt: new Date().toISOString(),
+    snapshot,
+  };
+  
+  const versionFilePath = path.join(versionsPath, `${versionId}.json`);
+  await fs.writeFile(versionFilePath, JSON.stringify(version, null, 2), 'utf-8');
+  
+  return version;
+}
+
+/**
+ * 读取指定版本
+ */
+export async function readVersion(
+  projectsDir: string,
+  projectId: string,
+  versionId: string
+): Promise<WorkflowVersion> {
+  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
+  const versionFilePath = path.join(versionsPath, `${versionId}.json`);
+  
+  const content = await fs.readFile(versionFilePath, 'utf-8');
+  return JSON.parse(content) as WorkflowVersion;
+}
+
+/**
+ * 删除指定版本
+ */
+export async function deleteVersion(
+  projectsDir: string,
+  projectId: string,
+  versionId: string
+): Promise<void> {
+  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
+  const versionFilePath = path.join(versionsPath, `${versionId}.json`);
+  
+  await fs.unlink(versionFilePath);
+}

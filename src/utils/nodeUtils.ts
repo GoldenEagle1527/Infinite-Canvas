@@ -99,11 +99,9 @@ export function createDefaultNodeData(nodeType: NodeType, label?: string): NodeD
 
   switch (nodeType) {
     case 'event-start':
-      // 事件开始节点无输入变量，有一个默认输出
-      baseData.outputVars = [
-        { id: generateVarId(), name: 'trigger', type: 'boolean', description: '触发信号' },
-      ];
-      baseData.threadVariables = [];  // 新增：初始化空的线程变量池
+      // 事件开始节点无输入变量和输出变量
+      baseData.threadVariables = [];  // 初始化空的线程变量池
+      baseData.threadOutVars = [];    // 初始化空的线程输出变量池
       break;
 
     case 'beacon':

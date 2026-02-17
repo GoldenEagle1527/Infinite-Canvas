@@ -29,6 +29,8 @@ export interface InputVariable {
   name: string;                        // 本节点中使用的变量名
   type: VariableType;                  // 变量类型
   source: InputVariableSource;         // 值来源
+  description?: string;                // 可选描述，用于代码智能提示
+  required?: boolean;                  // 是否为必填变量，默认为 false
 }
 
 // 输入变量的值来源
@@ -60,6 +62,17 @@ export interface ThreadVariable {
   name: string;
   type: VariableType;
   defaultValue: string;  // JSON 字符串
+  description?: string;  // 可选描述，用于代码智能提示
+  required?: boolean;    // 是否为必填变量，默认为 false
+}
+
+// 线程输出变量定义（event-start 节点的输出变量池）
+export interface ThreadOutVariable {
+  id: string;
+  name: string;
+  type: VariableType;
+  defaultValue: string;  // JSON 字符串
+  description?: string;  // 可选描述，用于代码智能提示
 }
 
 // 节点类型
@@ -103,6 +116,8 @@ export interface NodeData {
   flashbackConfig?: FlashbackConfig;
   // 新增：线程变量池（仅 event-start 节点使用）
   threadVariables?: ThreadVariable[];
+  // 新增：线程输出变量池（仅 event-start 节点使用）
+  threadOutVars?: ThreadOutVariable[];
 }
 
 // Edge 数据
@@ -131,5 +146,25 @@ export interface FlowDocument {
     id: string;
     name: string;
     description: string;
+  };
+}
+
+// 工作流版本快照
+export interface WorkflowVersion {
+  /** 版本唯一标识，格式: wf-{projectId}-v{number} */
+  id: string;
+  /** 所属项目 ID */
+  projectId: string;
+  /** 版本号（自增） */
+  versionNumber: number;
+  /** 版本说明 */
+  description: string;
+  /** 发布时间 ISO 字符串 */
+  publishedAt: string;
+  /** 工作流完整快照 */
+  snapshot: {
+    nodes: FlowNode[];
+    edges: FlowEdge[];
+    environmentVariables: GlobalVariable[];
   };
 }

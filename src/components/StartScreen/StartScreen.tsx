@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
-import { useAppStore } from '@/store/useAppStore';
+import { useTabStore } from '@/store/useTabStore';
 import TopNavBar from './TopNavBar';
 import FilterBar from './FilterBar';
 import CreateProjectCard from './CreateProjectCard';
@@ -31,7 +31,6 @@ export default function StartScreen() {
     clearError,
   } = useProjectStore();
 
-  const { showCanvas } = useAppStore();
 
   // 加载项目列表
   useEffect(() => {
@@ -85,11 +84,11 @@ export default function StartScreen() {
       if (metadata) {
         const success = await openProject(metadata.id);
         if (success) {
-          showCanvas();
+          useTabStore.getState().openProjectTab(metadata.id, name);
         }
       }
     },
-    [createProject, openProject, showCanvas]
+    [createProject, openProject]
   );
 
   const handleProjectSelect = useCallback(
@@ -97,10 +96,11 @@ export default function StartScreen() {
       setSelectedProjectId(projectId);
       const success = await openProject(projectId);
       if (success) {
-        showCanvas();
+        const project = projects.find(p => p.id === projectId);
+        useTabStore.getState().openProjectTab(projectId, project?.name || '未命名项目');
       }
     },
-    [openProject, showCanvas]
+    [openProject, projects]
   );
 
   const handleProjectDelete = useCallback(

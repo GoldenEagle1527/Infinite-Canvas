@@ -59,6 +59,36 @@ export function deserializeFlow(json: string): FlowDocument {
       delete (node.data as any).loopConfig;
       node.data.code = '// 此节点从循环节点迁移而来，请重新配置\n';
     }
+
+    // 兼容性处理：为变量添加 description 和 required 字段默认值
+    if (node.data.inputVars) {
+      node.data.inputVars = node.data.inputVars.map((v) => ({
+        ...v,
+        description: v.description ?? '',
+        required: v.required ?? false,
+      }));
+    }
+
+    if (node.data.outputVars) {
+      node.data.outputVars = node.data.outputVars.map((v) => ({
+        ...v,
+        description: v.description ?? '',
+      }));
+    }
+
+    if (node.data.threadVariables) {
+      node.data.threadVariables = node.data.threadVariables.map((v) => ({
+        ...v,
+        description: v.description ?? '',
+      }));
+    }
+
+    if (node.data.threadOutVars) {
+      node.data.threadOutVars = node.data.threadOutVars.map((v) => ({
+        ...v,
+        description: v.description ?? '',
+      }));
+    }
   }
 
   return doc;

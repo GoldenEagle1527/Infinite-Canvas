@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectStores } from '@/store/ProjectStoreContext';
 import { useProjectStore } from '@/store/useProjectStore';
-import { useParamsCacheStore } from '@/store/useParamsCacheStore';
 
 /**
  * 自动保存 Hook
@@ -10,12 +9,13 @@ import { useParamsCacheStore } from '@/store/useParamsCacheStore';
  * 1 秒防抖后自动保存项目和参数缓存文件。
  */
 export function useAutoSave() {
+  const { flowStore, paramsCacheStore } = useProjectStores();
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const previousStateRef = useRef<string>('');
 
   useEffect(() => {
     // 订阅 FlowStore 变化
-    const unsubscribe = useFlowStore.subscribe((state) => {
+    const unsubscribe = flowStore.subscribe((state) => {
       const currentProject = useProjectStore.getState().currentProject;
       
       // 如果没有打开的项目，跳过
@@ -45,7 +45,7 @@ export function useAutoSave() {
       // 设置新的 1 秒防抖定时器
       saveTimerRef.current = setTimeout(async () => {
         try {
-          const { nodes, edges, environmentVariables } = useFlowStore.getState();
+          const { nodes, edges, environmentVariables } = flowStore.getState();
           const viewport = { x: 0, y: 0, zoom: 1 };
 
           // 保存 flow 文件
@@ -58,7 +58,7 @@ export function useAutoSave() {
 
           // 保存参数缓存文件
           if (flowSaveSuccess && window.electronAPI?.saveParamsCache) {
-            const cacheJson = useParamsCacheStore.getState().toJson();
+            const cacheJson = paramsCacheStore.getState().toJson();
             await window.electronAPI.saveParamsCache(currentProject.id, cacheJson);
           }
 
@@ -76,5 +76,5 @@ export function useAutoSave() {
         clearTimeout(saveTimerRef.current);
       }
     };
-  }, []);
+  }, [flowStore, paramsCacheStore]);
 }

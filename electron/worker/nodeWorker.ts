@@ -1,15 +1,19 @@
 /**
- * Web Worker 执行器
+ * Node.js Worker Thread 执行器
  * 
- * 在独立线程中执行一条从 event-start 开始的执行链。
- * 通过 postMessage 与主线程通信：
+ * 在 worker_threads 中使用 vm 模块执行用户代码，提供完整的 Node.js 能力。
+ * 通过 parentPort 与主线程通信：
  *   - 接收: WorkerInMessage (start | stop)
  *   - 发送: WorkerOutMessage (node-status | log | node-output | var-update | completed | error)
  * 
- * 注意：此文件运行在 Web Worker 上下文中，不能使用 DOM API、Zustand store 或路径别名。
+ * 注意：此文件运行在 Node.js worker_threads 上下文中，不能使用 DOM API 或路径别名。
  */
 
-// ─── 类型定义（内联，因为 Worker 不能使用 @/ 别名） ────────────
+import { parentPort } from 'worker_threads';
+import * as vm from 'vm';
+import * as path from 'path';
+
+// ─── 类型定义（内联，因为 worker 不能使用 @/ 别名） ────────────
 
 interface FlowNodeData {
   label: string;
@@ -24,6 +28,7 @@ interface FlowNodeData {
     maxJumps: number;
   };
   threadVariables?: ThreadVariable[];
+  threadOutVars?: ThreadOutVariable[];
 }
 
 interface FlowNode {
@@ -66,6 +71,13 @@ interface ThreadVariable {
   defaultValue: string;
 }
 
+interface ThreadOutVariable {
+  id: string;
+  name: string;
+  type: string;
+  defaultValue: string;
+}
+
 // Worker 消息类型
 interface WorkerStartPayload {
   threadId: string;
@@ -75,6 +87,7 @@ interface WorkerStartPayload {
   edges: FlowEdge[];
   envVars: Record<string, any>;
   threadVars: Record<string, any>;
+  threadOutVars: Record<string, any>;
 }
 
 // ─── Port 枚举（内联） ────────────
@@ -140,6 +153,7 @@ let totalStepCount = 0;
 const nodeOutputs: Record<string, Record<string, any>> = {};
 let envVars: Record<string, any> = {};
 let threadVars: Record<string, any> = {};
+let threadOutVars: Record<string, any> = {};
 const beaconHitCounts: Record<string, number> = {};
 const flashbackJumpCounts: Record<string, number> = {};
 let reachableNodeIds = new Set<string>();
@@ -147,7 +161,7 @@ let reachableNodeIds = new Set<string>();
 // ─── 与主线程通信 ────────────
 
 function sendMessage(type: string, payload: any) {
-  self.postMessage({ type, threadId, payload });
+  parentPort?.postMessage({ type, threadId, payload });
 }
 
 function sendNodeStatus(nodeId: string, status: string) {
@@ -172,6 +186,10 @@ function sendNodeOutput(nodeId: string, outputs: Record<string, any>) {
 
 function sendVarUpdate(name: string, value: any) {
   sendMessage('var-update', { name, value });
+}
+
+function sendOutVarUpdate(name: string, value: any) {
+  sendMessage('outvar-update', { name, value });
 }
 
 // ─── 图遍历 ────────────
@@ -220,7 +238,7 @@ function computeReachableNodes(startNodeId: string, edges: FlowEdge[]): Set<stri
   return visited;
 }
 
-// ─── 沙箱执行 ────────────
+// ─── vm 沙箱执行 ────────────
 
 interface SandboxResult {
   outputs: Record<string, any>;
@@ -233,12 +251,14 @@ async function executeInSandbox(
   inputVars: Record<string, any>,
   envSnapshot: Record<string, any>,
   threadVarsSnapshot: Record<string, any>,
+  threadOutVarsSnapshot: Record<string, any>,
   onLog?: (message: string) => void,
 ): Promise<SandboxResult> {
   const logs: string[] = [];
   let outputs: Record<string, any> = {};
   const varUpdates: Record<string, any> = {};
 
+  // 受限的 console 对象
   const sandboxConsole = {
     log: (...args: any[]) => { const m = args.map(String).join(' '); logs.push(m); onLog?.(m); },
     warn: (...args: any[]) => { const m = '[WARN] ' + args.map(String).join(' '); logs.push(m); onLog?.(m); },
@@ -246,7 +266,10 @@ async function executeInSandbox(
     info: (...args: any[]) => { const m = '[INFO] ' + args.map(String).join(' '); logs.push(m); onLog?.(m); },
   };
 
+  // env —— 只读环境变量（冻结对象）
   const envProxy = Object.freeze({ ...envSnapshot });
+  
+  // threadVars —— 线程变量的可读代理
   const threadVarsLocal = { ...threadVarsSnapshot };
   const threadVarsProxy = new Proxy(threadVarsLocal, {
     get(target, prop) {
@@ -260,21 +283,131 @@ async function executeInSandbox(
     },
   });
 
+  // setVar —— 用户在代码中更新线程变量
   const setVarFn = (name: string, value: any) => {
     threadVarsLocal[name] = value;
     varUpdates[name] = value;
   };
 
+  // outVars —— 线程输出变量的可读代理
+  const threadOutVarsLocal = { ...threadOutVarsSnapshot };
+  const threadOutVarsProxy = new Proxy(threadOutVarsLocal, {
+    get(target, prop) {
+      if (prop === 'setOutVar') {
+        throw new Error('❌ 使用错误: outVars.setOutVar 不存在\n✅ 正确用法: setOutVar("变量名", 值)');
+      }
+      return target[prop as keyof typeof target];
+    },
+    set(_target, prop, _value) {
+      throw new Error(`❌ 不能直接赋值 outVars.${String(prop)}\n✅ 正确用法: setOutVar("${String(prop)}", 值)`);
+    },
+  });
+
+  // setOutVar —— 用户在代码中更新线程输出变量
+  const setOutVarFn = (name: string, value: any) => {
+    threadOutVarsLocal[name] = value;
+    sendOutVarUpdate(name, value);
+  };
+
+  // 获取项目根目录路径（假设 worker 文件在 electron/worker/ 下）
+  const projectRoot = path.resolve(__dirname, '../..');
+  
+  // 创建沙箱上下文
+  const sandbox = {
+    // 基础对象
+    console: sandboxConsole,
+    env: envProxy,
+    threadVars: threadVarsProxy,
+    setVar: setVarFn,
+    outVars: threadOutVarsProxy,
+    setOutVar: setOutVarFn,
+    Port: PORT_ENUM,
+    
+    // Node.js 完整能力
+    require: require,  // 完整的 Node.js require，无白名单限制
+    Buffer: Buffer,
+    URL: URL,
+    URLSearchParams: URLSearchParams,
+    TextEncoder: TextEncoder,
+    TextDecoder: TextDecoder,
+    JSON: JSON,
+    AbortController: AbortController,
+    
+    // 计时器
+    setTimeout: setTimeout,
+    setInterval: setInterval,
+    clearTimeout: clearTimeout,
+    clearInterval: clearInterval,
+    
+    // 网络请求（Node.js 18+ 原生 fetch，无 CORS 限制）
+    fetch: fetch,
+    
+    // process 对象
+    process: process,
+    
+    // 路径相关
+    __dirname: projectRoot,
+    __filename: path.join(projectRoot, 'user-code.js'),
+    
+    // Promise 相关
+    Promise: Promise,
+    
+    // 异常处理
+    Error: Error,
+    TypeError: TypeError,
+    RangeError: RangeError,
+    SyntaxError: SyntaxError,
+    
+    // 数学和基础类型
+    Math: Math,
+    Date: Date,
+    RegExp: RegExp,
+    Array: Array,
+    Object: Object,
+    String: String,
+    Number: Number,
+    Boolean: Boolean,
+    Set: Set,
+    Map: Map,
+    WeakSet: WeakSet,
+    WeakMap: WeakMap,
+    Symbol: Symbol,
+    
+    // 将 FlashbackSignal 注入沙箱（用于闪回机制）
+    FlashbackSignal: FlashbackSignal,
+  };
+
+  // 创建 vm 上下文
+  const context = vm.createContext(sandbox);
+
   try {
-    // eslint-disable-next-line no-new-func
-    const wrapperFn = new Function(
-      'console', 'env', 'threadVars', 'setVar', 'Port',
-      `${code}\nif (typeof main !== 'function') { throw new Error('代码中必须定义 main 函数'); }\nreturn main;`,
-    );
-    const mainFn = wrapperFn(sandboxConsole, envProxy, threadVarsProxy, setVarFn, PORT_ENUM);
+    // 构建包装代码：定义 main 函数并返回
+    const wrapperCode = `
+      ${code}
+      
+      if (typeof main !== 'function') {
+        throw new Error('代码中必须定义 main 函数');
+      }
+      
+      main;
+    `;
+
+    // 编译脚本
+    const script = new vm.Script(wrapperCode, {
+      filename: 'user-code.js',
+    });
+
+    // 在沙箱中执行，获取 main 函数引用
+    const mainFn = script.runInContext(context, {
+      timeout: 30000,
+      breakOnSigint: true,
+    });
+
+    // 调用 main 函数，按顺序传入输入变量值
     const paramValues = Object.values(inputVars);
     const result = await mainFn(...paramValues);
 
+    // 从返回值提取输出变量
     if (result !== undefined && result !== null && typeof result === 'object') {
       outputs = { ...result };
     } else if (result !== undefined && result !== null) {
@@ -430,6 +563,7 @@ async function executeNode(
           inputVars,
           envVars,
           threadVars,
+          threadOutVars,
           (message: string) => {
             sendLog(nodeId, data.label, 'info', message);
           },
@@ -560,48 +694,49 @@ async function executeNode(
 
 // ─── Worker 入口 ────────────
 
-self.onmessage = async (event: MessageEvent) => {
-  const msg = event.data;
-  
-  if (msg.type === 'stop') {
-    stopped = true;
-    return;
-  }
-  
-  if (msg.type === 'start') {
-    const payload = msg.payload as WorkerStartPayload;
-    
-    // 初始化 Worker 内部状态
-    threadId = payload.threadId;
-    stopped = false;
-    totalStepCount = 0;
-    envVars = Object.freeze({ ...payload.envVars });
-    threadVars = { ...payload.threadVars };
-    
-    // 清空上次执行残留
-    Object.keys(nodeOutputs).forEach(k => delete nodeOutputs[k]);
-    Object.keys(beaconHitCounts).forEach(k => delete beaconHitCounts[k]);
-    Object.keys(flashbackJumpCounts).forEach(k => delete flashbackJumpCounts[k]);
-    
-    // 计算当前线程可达的节点集合
-    reachableNodeIds = computeReachableNodes(payload.startNodeId, payload.edges);
-    
-    try {
-      await executeNode(payload.startNodeId, payload.nodes, payload.edges);
-      sendMessage('completed', null);
-    } catch (error) {
-      if (isFlashbackSignal(error)) {
-        const targetId = error.targetBeaconId;
-        const targetNode = payload.nodes.find((n) => n.id === targetId);
-        const targetLabel = targetNode?.data.label ?? targetId;
-        sendMessage('error', {
-          message: `闪回信号未被捕获：目标信标 "${targetLabel}" 不在当前执行路径上`,
-        });
-        return;
-      }
-      sendMessage('error', {
-        message: error instanceof Error ? error.message : String(error),
-      });
+if (parentPort) {
+  parentPort.on('message', async (msg: any) => {
+    if (msg.type === 'stop') {
+      stopped = true;
+      return;
     }
-  }
-};
+    
+    if (msg.type === 'start') {
+      const payload = msg.payload as WorkerStartPayload;
+      
+      // 初始化 Worker 内部状态
+      threadId = payload.threadId;
+      stopped = false;
+      totalStepCount = 0;
+      envVars = Object.freeze({ ...payload.envVars });
+      threadVars = { ...payload.threadVars };
+      threadOutVars = { ...payload.threadOutVars };
+      
+      // 清空上次执行残留
+      Object.keys(nodeOutputs).forEach(k => delete nodeOutputs[k]);
+      Object.keys(beaconHitCounts).forEach(k => delete beaconHitCounts[k]);
+      Object.keys(flashbackJumpCounts).forEach(k => delete flashbackJumpCounts[k]);
+      
+      // 计算当前线程可达的节点集合
+      reachableNodeIds = computeReachableNodes(payload.startNodeId, payload.edges);
+      
+      try {
+        await executeNode(payload.startNodeId, payload.nodes, payload.edges);
+        sendMessage('completed', null);
+      } catch (error) {
+        if (isFlashbackSignal(error)) {
+          const targetId = error.targetBeaconId;
+          const targetNode = payload.nodes.find((n) => n.id === targetId);
+          const targetLabel = targetNode?.data.label ?? targetId;
+          sendMessage('error', {
+            message: `闪回信号未被捕获：目标信标 "${targetLabel}" 不在当前执行路径上`,
+          });
+          return;
+        }
+        sendMessage('error', {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  });
+}

@@ -1,4 +1,5 @@
 import type { ProjectMetadata, AppSettings, ProjectListResponse, CreateProjectRequest } from './project';
+import type { WorkflowVersion } from './node';
 
 export interface ElectronAPI {
   saveFlow: (data: string) => Promise<string | null>;
@@ -23,6 +24,17 @@ export interface ElectronAPI {
   // 参数缓存 API
   readParamsCache?: (projectId: string) => Promise<string | null>;
   saveParamsCache?: (projectId: string, cacheData: string) => Promise<boolean>;
+
+  // 版本控制 API
+  listVersions?: (projectId: string) => Promise<WorkflowVersion[]>;
+  publishVersion?: (projectId: string, description: string, snapshotJson: string) => Promise<WorkflowVersion>;
+  readVersion?: (projectId: string, versionId: string) => Promise<WorkflowVersion>;
+  deleteVersion?: (projectId: string, versionId: string) => Promise<boolean>;
+
+  // 执行 API
+  startExecution: (payload: any) => Promise<{ success: boolean }>;
+  stopExecution: () => Promise<{ success: boolean }>;
+  onExecutionMessage: (callback: (msg: any) => void) => () => void;
 }
 
 declare global {

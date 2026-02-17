@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
-import { useHistoryStore } from '@/store/useHistoryStore';
+import { useProjectStores } from '@/store/ProjectStoreContext';
 import { serializeFlow, deserializeFlow } from '@/utils/serialization';
 
 /**
@@ -10,8 +9,10 @@ import { serializeFlow, deserializeFlow } from '@/utils/serialization';
  * - newFlow: 清空当前状态
  */
 export function useFileOps() {
+  const { flowStore, historyStore } = useProjectStores();
+  
   const saveFlow = useCallback(async (): Promise<boolean> => {
-    const { nodes, edges, environmentVariables } = useFlowStore.getState();
+    const { nodes, edges, environmentVariables } = flowStore.getState();
     // 使用默认 viewport，实际使用时可从 ReactFlow 实例获取
     const viewport = { x: 0, y: 0, zoom: 1 };
     const json = serializeFlow(nodes, edges, environmentVariables, viewport);
@@ -30,7 +31,7 @@ export function useFileOps() {
     a.click();
     URL.revokeObjectURL(url);
     return true;
-  }, []);
+  }, [flowStore]);
 
   const loadFlow = useCallback(async (): Promise<boolean> => {
     let json: string | null = null;
@@ -63,20 +64,20 @@ export function useFileOps() {
     try {
       const doc = deserializeFlow(json);
       // 清空历史
-      useHistoryStore.getState().clearHistory();
+      historyStore.getState().clearHistory();
       // 设置 flow
-      useFlowStore.getState().setFlow(doc.nodes, doc.edges, doc.environmentVariables);
+      flowStore.getState().setFlow(doc.nodes, doc.edges, doc.environmentVariables);
       return true;
     } catch {
       console.error('Failed to load flow document');
       return false;
     }
-  }, []);
+  }, [flowStore, historyStore]);
 
   const newFlow = useCallback(() => {
-    useHistoryStore.getState().clearHistory();
-    useFlowStore.getState().setFlow([], []);
-  }, []);
+    historyStore.getState().clearHistory();
+    flowStore.getState().setFlow([], []);
+  }, [flowStore, historyStore]);
 
   return { saveFlow, loadFlow, newFlow };
 }

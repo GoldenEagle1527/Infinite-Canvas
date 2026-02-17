@@ -9,14 +9,14 @@
  */
 
 import { useState, useRef, useEffect } from 'react';
-import { useExecutionStore } from '@/store/useExecutionStore';
-import type { TerminalTab } from '@/store/useExecutionStore';
+import { useProjectExecutionStore } from '@/store/ProjectStoreContext';
+import type { TerminalTab } from '@/store/createExecutionStore';
 import styles from './ExecutionLog.module.css';
 
 export function ExecutionLog() {
-  const terminalTabs = useExecutionStore((s) => s.terminalTabs);
-  const clearLogs = useExecutionStore((s) => s.clearLogs);
-  const status = useExecutionStore((s) => s.context.status);
+  const terminalTabs = useProjectExecutionStore((s) => s.terminalTabs);
+  const clearLogs = useProjectExecutionStore((s) => s.clearLogs);
+  const status = useProjectExecutionStore((s) => s.context.status);
   
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -25,7 +25,7 @@ export function ExecutionLog() {
   const scrollToBottomRef = useRef<boolean>(true);
 
   // 细粒度订阅：仅订阅当前激活 Tab 的终端输出
-  const activeOutput = useExecutionStore((s) => 
+  const activeOutput = useProjectExecutionStore((s) =>
     activeTabId ? s.terminalOutputs[activeTabId] || '' : ''
   );
 

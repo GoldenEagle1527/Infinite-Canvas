@@ -134,4 +134,53 @@ export function registerProjectHandlers() {
       return false;
     }
   });
+
+  // 获取版本列表
+  ipcMain.handle('versions:list', async (_event, projectId: string) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      const versions = await projectManager.listVersions(settings.projectsDirectory, projectId);
+      return versions;
+    } catch (error) {
+      console.error('Failed to list versions:', error);
+      throw error;
+    }
+  });
+
+  // 发布新版本
+  ipcMain.handle('versions:publish', async (_event, projectId: string, description: string, snapshotJson: string) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      const snapshot = JSON.parse(snapshotJson);
+      const version = await projectManager.saveVersion(settings.projectsDirectory, projectId, description, snapshot);
+      return version;
+    } catch (error) {
+      console.error('Failed to publish version:', error);
+      throw error;
+    }
+  });
+
+  // 读取指定版本
+  ipcMain.handle('versions:read', async (_event, projectId: string, versionId: string) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      const version = await projectManager.readVersion(settings.projectsDirectory, projectId, versionId);
+      return version;
+    } catch (error) {
+      console.error('Failed to read version:', error);
+      throw error;
+    }
+  });
+
+  // 删除指定版本
+  ipcMain.handle('versions:delete', async (_event, projectId: string, versionId: string) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      await projectManager.deleteVersion(settings.projectsDirectory, projectId, versionId);
+      return true;
+    } catch (error) {
+      console.error('Failed to delete version:', error);
+      return false;
+    }
+  });
 }

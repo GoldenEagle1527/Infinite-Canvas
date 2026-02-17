@@ -13,3 +13,7 @@ export function generateEdgeId(): string {
 export function generateVarId(): string {
   return `var-${generateId()}`;
 }
+
+export function generateVersionId(projectId: string, versionNumber: number): string {
+  return `wf-${projectId}-v${versionNumber}`;
+}

@@ -43,6 +43,7 @@ export interface WorkerStartMessage {
     edges: any[];                      // 序列化后的边数据
     envVars: Record<string, any>;      // 环境变量（只读）
     threadVars: Record<string, any>;   // 线程变量池初始值
+    threadOutVars: Record<string, any>; // 线程输出变量池初始值
   };
 }
 
@@ -59,5 +60,6 @@ export type WorkerOutMessage =
   | { type: 'log'; threadId: string; payload: ExecutionLog }
   | { type: 'node-output'; threadId: string; payload: { nodeId: string; outputs: Record<string, any> } }
   | { type: 'var-update'; threadId: string; payload: { name: string; value: any } }
+  | { type: 'outvar-update'; threadId: string; payload: { name: string; value: any } }
   | { type: 'completed'; threadId: string; payload: null }
   | { type: 'error'; threadId: string; payload: { message: string } };

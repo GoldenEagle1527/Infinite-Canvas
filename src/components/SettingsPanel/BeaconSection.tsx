@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import type { BeaconConfig } from '@/types';
 import styles from './SettingsPanel.module.css';
 
@@ -9,7 +9,7 @@ interface Props {
 }
 
 export default function BeaconSection({ nodeId, config }: Props) {
-  const updateNodeData = useFlowStore((s) => s.updateNodeData);
+  const updateNodeData = useProjectFlowStore((s) => s.updateNodeData);
 
   const currentConfig: BeaconConfig = config ?? {
     maxHits: 0,

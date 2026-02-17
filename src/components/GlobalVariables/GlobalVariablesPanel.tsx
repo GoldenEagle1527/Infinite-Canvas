@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import type { GlobalVariable, VariableType } from '@/types';
 import KeyValueEditor from '@/components/SettingsPanel/KeyValueEditor';
 import ArrayEditor from '@/components/SettingsPanel/ArrayEditor';
@@ -20,10 +20,10 @@ const VARIABLE_TYPES: { value: VariableType; label: string }[] = [
 ];
 
 export default function GlobalVariablesPanel({ onClose }: Props) {
-  const environmentVariables = useFlowStore((s) => s.environmentVariables);
-  const addEnvironmentVariable = useFlowStore((s) => s.addEnvironmentVariable);
-  const removeEnvironmentVariable = useFlowStore((s) => s.removeEnvironmentVariable);
-  const updateEnvironmentVariable = useFlowStore((s) => s.updateEnvironmentVariable);
+  const environmentVariables = useProjectFlowStore((s) => s.environmentVariables);
+  const addEnvironmentVariable = useProjectFlowStore((s) => s.addEnvironmentVariable);
+  const removeEnvironmentVariable = useProjectFlowStore((s) => s.removeEnvironmentVariable);
+  const updateEnvironmentVariable = useProjectFlowStore((s) => s.updateEnvironmentVariable);
 
   const handleNameChange = useCallback(
     (varId: string, name: string) => {

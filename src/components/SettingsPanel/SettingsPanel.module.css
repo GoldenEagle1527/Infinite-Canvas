@@ -1,4 +1,4 @@
-/* ============================================
+﻿/* ============================================
    SettingsPanel — 右侧设置面板
    Apple-style Design
    ============================================ */
@@ -648,4 +648,82 @@
 
 .templateDropdown:hover {
   border-color: var(--accent-color);
+}
+
+/* ---- 变量描述输入区域 ---- */
+.varDescriptionTextarea {
+  width: 100%;
+  height: calc(1.5em * 3 + 16px + 2px); /* 3行文本高度 + padding + border */
+  line-height: 1.5;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color-light);
+  border-radius: 8px;
+  outline: none;
+  resize: none;           /* 不可拖拽改变大小 */
+  overflow-y: auto;       /* 溢出滚动 */
+  font-family: inherit;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  margin-top: 6px;
+}
+
+.varDescriptionTextarea:focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+}
+
+.varDescriptionTextarea::placeholder {
+  color: var(--text-tertiary);
+  font-style: italic;
+}
+
+/* ---- 自定义复选框（深色模式适配）---- */
+.requiredCheckbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px;
+  min-height: 16px;
+  max-width: 16px;
+  max-height: 16px;
+  flex: 0 0 16px;
+  padding: 0;
+  margin: 0 6px 0 0;
+  border: 1.5px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  cursor: pointer;
+  position: relative;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  box-sizing: border-box;
+  align-self: center;
+}
+
+.requiredCheckbox:hover {
+  border-color: var(--accent-color);
+}
+
+.requiredCheckbox:checked {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+.requiredCheckbox:checked::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translate(-50%, -60%) rotate(45deg);
+}
+
+.requiredCheckbox:focus-visible {
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.3);
+  outline: none;
 }

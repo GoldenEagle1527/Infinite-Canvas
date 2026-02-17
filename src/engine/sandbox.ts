@@ -1,4 +1,8 @@
 /**
+ * @deprecated 此文件已废弃。沙箱执行已迁移到 Electron 主进程的 vm 模块。
+ * 请参考 electron/worker/nodeWorker.ts
+ * 保留此文件仅作为参考。
+ *
  * JS 代码沙箱执行器
  *
  * 使用 `new Function` 构造器在受限环境中执行用户编写的 JS 代码。

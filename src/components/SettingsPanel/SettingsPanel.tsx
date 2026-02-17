@@ -1,4 +1,4 @@
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import type { NodeType } from '@/types';
 import NodeNameSection from './NodeNameSection';
 import InputVarsSection from './InputVarsSection';
@@ -7,6 +7,7 @@ import CodeEditorSection from './CodeEditorSection';
 import BeaconSection from './BeaconSection';
 import FlashbackSection from './FlashbackSection';
 import ThreadVariablesSection from './ThreadVariablesSection';
+import ThreadOutVarsSection from './ThreadOutVarsSection';
 import styles from './SettingsPanel.module.css';
 
 /** 节点类型的中文标签 */
@@ -26,9 +27,9 @@ function getNodeTypeLabel(nodeType: NodeType): string {
 }
 
 export default function SettingsPanel() {
-  const selectedNodeId = useFlowStore((s) => s.selectedNodeId);
-  const nodes = useFlowStore((s) => s.nodes);
-  const setSelectedNode = useFlowStore((s) => s.setSelectedNode);
+  const selectedNodeId = useProjectFlowStore((s) => s.selectedNodeId);
+  const nodes = useProjectFlowStore((s) => s.nodes);
+  const setSelectedNode = useProjectFlowStore((s) => s.setSelectedNode);
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId);
 
@@ -72,7 +73,7 @@ export default function SettingsPanel() {
             ) : selectedNode.data.nodeType === 'event-start' ? (
               <>
                 <ThreadVariablesSection nodeId={selectedNode.id} />
-                <OutputVarsSection nodeId={selectedNode.id} />
+                <ThreadOutVarsSection nodeId={selectedNode.id} />
               </>
             ) : (
               /* normal 节点：输入变量 → 代码 → 输出变量 */

@@ -1,6 +1,5 @@
 import { useEffect, useCallback, useRef } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
-import { useHistoryStore } from '@/store/useHistoryStore';
+import { useProjectStores } from '@/store/ProjectStoreContext';
 import type { FlowNode } from '@/types';
 
 /**
@@ -13,6 +12,7 @@ import type { FlowNode } from '@/types';
  * - Ctrl+A: 全选节点
  */
 export function useKeyboard() {
+  const { flowStore, historyStore } = useProjectStores();
   const clipboardRef = useRef<FlowNode[]>([]);
 
   const handleKeyDown = useCallback(
@@ -32,14 +32,14 @@ export function useKeyboard() {
       // Ctrl+Z: 撤销
       if (isCtrlOrMeta && !e.shiftKey && e.key === 'z') {
         e.preventDefault();
-        const { nodes, edges } = useFlowStore.getState();
-        const entry = useHistoryStore.getState().undo();
+        const { nodes, edges } = flowStore.getState();
+        const entry = historyStore.getState().undo();
         if (entry) {
           // 将当前状态推入 future
-          useHistoryStore.setState((state) => ({
+          historyStore.setState((state) => ({
             future: [...state.future, { nodes, edges }],
           }));
-          useFlowStore.getState().setFlow(entry.nodes, entry.edges);
+          flowStore.getState().setFlow(entry.nodes, entry.edges);
         }
         return;
       }
@@ -50,14 +50,14 @@ export function useKeyboard() {
         (isCtrlOrMeta && e.key === 'y')
       ) {
         e.preventDefault();
-        const { nodes, edges } = useFlowStore.getState();
-        const entry = useHistoryStore.getState().redo();
+        const { nodes, edges } = flowStore.getState();
+        const entry = historyStore.getState().redo();
         if (entry) {
           // 将当前状态推入 past
-          useHistoryStore.setState((state) => ({
+          historyStore.setState((state) => ({
             past: [...state.past, { nodes, edges }],
           }));
-          useFlowStore.getState().setFlow(entry.nodes, entry.edges);
+          flowStore.getState().setFlow(entry.nodes, entry.edges);
         }
         return;
       }
@@ -65,11 +65,11 @@ export function useKeyboard() {
       // Delete / Backspace: 删除选中节点
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        const { nodes, edges, removeNode } = useFlowStore.getState();
+        const { nodes, edges, removeNode } = flowStore.getState();
         const selectedNodes = nodes.filter((n) => n.selected);
         if (selectedNodes.length > 0) {
           // 记录历史
-          useHistoryStore.getState().pushHistory({ nodes, edges });
+          historyStore.getState().pushHistory({ nodes, edges });
           selectedNodes.forEach((n) => removeNode(n.id));
         }
         return;
@@ -78,7 +78,7 @@ export function useKeyboard() {
       // Ctrl+C: 复制选中节点
       if (isCtrlOrMeta && e.key === 'c') {
         e.preventDefault();
-        const { nodes } = useFlowStore.getState();
+        const { nodes } = flowStore.getState();
         const selectedNodes = nodes.filter((n) => n.selected);
         if (selectedNodes.length > 0) {
           clipboardRef.current = selectedNodes.map((n) => ({
@@ -93,11 +93,11 @@ export function useKeyboard() {
       if (isCtrlOrMeta && e.key === 'v') {
         e.preventDefault();
         if (clipboardRef.current.length > 0) {
-          const { nodes, edges } = useFlowStore.getState();
+          const { nodes, edges } = flowStore.getState();
           // 记录历史
-          useHistoryStore.getState().pushHistory({ nodes, edges });
+          historyStore.getState().pushHistory({ nodes, edges });
           const nodeIds = clipboardRef.current.map((n) => n.id);
-          useFlowStore.getState().duplicateNodes(nodeIds);
+          flowStore.getState().duplicateNodes(nodeIds);
         }
         return;
       }
@@ -105,17 +105,17 @@ export function useKeyboard() {
       // Ctrl+A: 全选
       if (isCtrlOrMeta && e.key === 'a') {
         e.preventDefault();
-        const { nodes } = useFlowStore.getState();
+        const { nodes } = flowStore.getState();
         const selectAllChanges = nodes.map((n) => ({
           id: n.id,
           type: 'select' as const,
           selected: true,
         }));
-        useFlowStore.getState().onNodesChange(selectAllChanges);
+        flowStore.getState().onNodesChange(selectAllChanges);
         return;
       }
     },
-    [],
+    [flowStore, historyStore],
   );
 
   useEffect(() => {

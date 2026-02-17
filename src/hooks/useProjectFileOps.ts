@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectStores } from '@/store/ProjectStoreContext';
 import { useProjectStore } from '@/store/useProjectStore';
-import { useAppStore } from '@/store/useAppStore';
+import { useTabStore } from '@/store/useTabStore';
 
 /**
  * 项目文件操作 Hook
@@ -9,6 +9,8 @@ import { useAppStore } from '@/store/useAppStore';
  * - newFlow: 关闭当前项目，返回开始界面
  */
 export function useProjectFileOps() {
+  const { flowStore } = useProjectStores();
+  
   const saveFlow = useCallback(async (): Promise<boolean> => {
     const currentProject = useProjectStore.getState().currentProject;
     if (!currentProject) {
@@ -16,7 +18,7 @@ export function useProjectFileOps() {
       return false;
     }
 
-    const { nodes, edges, environmentVariables } = useFlowStore.getState();
+    const { nodes, edges, environmentVariables } = flowStore.getState();
     const viewport = { x: 0, y: 0, zoom: 1 };
     
     const success = await useProjectStore.getState().saveCurrentProject(
@@ -24,11 +26,13 @@ export function useProjectFileOps() {
     );
     
     return success;
-  }, []);
+  }, [flowStore]);
 
   const newFlow = useCallback(() => {
     useProjectStore.getState().closeCurrentProject();
-    useAppStore.getState().showStartScreen();
+    // 关闭当前标签页（会自动切换到相邻标签）
+    const { activeTabId, closeTab } = useTabStore.getState();
+    closeTab(activeTabId);
   }, []);
 
   return { saveFlow, newFlow };

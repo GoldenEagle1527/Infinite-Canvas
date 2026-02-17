@@ -10,7 +10,7 @@ import ReactFlow, {
   type Node,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import type { NodeData, NodeType } from '@/types';
 import CustomNode from '../Node/CustomNode';
 import CircularMenu from './CircularMenu';
@@ -46,15 +46,13 @@ const panOnDrag = [1];
  * - 拖放支持
  */
 export default function Canvas() {
-  const {
-    nodes,
-    edges,
-    onNodesChange,
-    onEdgesChange,
-    onConnect,
-    setSelectedNode,
-    addNode,
-  } = useFlowStore();
+  const nodes = useProjectFlowStore((s) => s.nodes);
+  const edges = useProjectFlowStore((s) => s.edges);
+  const onNodesChange = useProjectFlowStore((s) => s.onNodesChange);
+  const onEdgesChange = useProjectFlowStore((s) => s.onEdgesChange);
+  const onConnect = useProjectFlowStore((s) => s.onConnect);
+  const setSelectedNode = useProjectFlowStore((s) => s.setSelectedNode);
+  const addNode = useProjectFlowStore((s) => s.addNode);
 
   const reactFlowInstance = useReactFlow();
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);

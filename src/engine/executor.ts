@@ -1,20 +1,23 @@
 /**
- * 主执行器 —— Web Worker 调度器
+ * 主执行器 —— Electron IPC 调度器
  *
  * 负责协调整个流程的执行：
  * 1. 查找所有 event-start 节点
- * 2. 为每个 event-start 创建独立的 Web Worker 线程
- * 3. 监听 Worker 消息并更新主线程状态（节点状态、日志、输出等）
+ * 2. 通过 Electron IPC 在主进程中为每个 event-start 创建独立的 worker_threads
+ * 3. 监听 IPC 消息并更新主线程状态（节点状态、日志、输出等）
  * 4. 支持全局执行（并行所有线程）和单线执行（指定 event-start）
  */
 
-import type { FlowNode, FlowEdge, GlobalVariable, ThreadVariable, WorkerOutMessage } from '@/types';
-import { useFlowStore } from '@/store/useFlowStore';
-import { useExecutionStore } from '@/store/useExecutionStore';
+import type { FlowNode, FlowEdge, GlobalVariable, ThreadVariable, ThreadOutVariable, WorkerOutMessage } from '@/types';
+import type { FlowStoreApi } from '@/store/createFlowStore';
+import type { ExecutionStoreApi } from '@/store/createExecutionStore';
 import type { NodeExecutionStatus } from '@/types';
 
-/** 保存活跃的 Worker 引用 */
-const activeWorkers = new Map<string, Worker>();
+/** 用于清理 IPC 监听器的函数 */
+let cleanupIPCListener: (() => void) | null = null;
+
+/** 用于等待线程完成的 Promise resolvers */
+const threadResolvers = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
 
 /**
  * 构建环境变量（从 GlobalVariable[] 解析为 Record<string, any>）
@@ -47,11 +50,30 @@ function buildThreadVars(threadVariables: ThreadVariable[]): Record<string, any>
 }
 
 /**
+ * 构建线程输出变量池初始值（从 ThreadOutVariable[] 解析为 Record<string, any>）
+ */
+function buildThreadOutVars(threadOutVariables: ThreadOutVariable[]): Record<string, any> {
+  const vars: Record<string, any> = {};
+  for (const tv of threadOutVariables) {
+    try {
+      vars[tv.name] = JSON.parse(tv.defaultValue);
+    } catch {
+      vars[tv.name] = tv.defaultValue;
+    }
+  }
+  return vars;
+}
+
+/**
  * 处理 Worker 发回的消息，更新主线程 Store 状态
  */
-function handleWorkerMessage(msg: WorkerOutMessage): void {
-  const flowStore = useFlowStore.getState();
-  const executionStore = useExecutionStore.getState();
+function handleWorkerMessage(
+  msg: WorkerOutMessage,
+  flowStoreApi: FlowStoreApi,
+  executionStoreApi: ExecutionStoreApi,
+): void {
+  const flowStore = flowStoreApi.getState();
+  const executionStore = executionStoreApi.getState();
 
   switch (msg.type) {
     case 'node-status':
@@ -78,131 +100,134 @@ function handleWorkerMessage(msg: WorkerOutMessage): void {
       executionStore.setThreadVar(msg.threadId, msg.payload.name, msg.payload.value);
       break;
 
+    case 'outvar-update':
+      executionStore.setThreadOutVar(msg.threadId, msg.payload.name, msg.payload.value);
+      break;
+
+    case 'completed': {
+      // 线程完成
+      const resolver = threadResolvers.get(msg.threadId);
+      if (resolver) {
+        executionStore.updateThread(msg.threadId, { status: 'completed' });
+        executionStore.updateTerminalTab(msg.threadId, { status: 'completed' });
+        resolver.resolve();
+        threadResolvers.delete(msg.threadId);
+      }
+      break;
+    }
+
+    case 'error': {
+      // 线程出错
+      const resolver = threadResolvers.get(msg.threadId);
+      if (resolver) {
+        executionStore.updateThread(msg.threadId, {
+          status: 'error',
+          error: msg.payload.message,
+        });
+        executionStore.updateTerminalTab(msg.threadId, { status: 'error' });
+        resolver.reject(new Error(msg.payload.message));
+        threadResolvers.delete(msg.threadId);
+      }
+      break;
+    }
+
     default:
-      // completed 和 error 在 Promise 回调中处理
       break;
   }
 }
 
 /**
- * 创建并运行一个 Worker 线程
+ * 构建线程配置对象（不再创建 Worker，只构建配置）
  *
  * @param startNode - event-start 节点
  * @param nodes - 所有节点
  * @param edges - 所有边
  * @param envVars - 环境变量
- * @returns Promise，在 Worker 完成或出错时 resolve/reject
+ * @param executionStoreApi - 执行状态 store 实例
+ * @returns 线程配置对象
  */
-function spawnWorkerThread(
+function buildThreadConfig(
   startNode: FlowNode,
   nodes: FlowNode[],
   edges: FlowEdge[],
   envVars: Record<string, any>,
-): Promise<void> {
+  executionStoreApi: ExecutionStoreApi,
+): any {
+  const threadId = `thread-${startNode.id}`;
+
+  // 构建线程变量池初始值
+  const threadVars = buildThreadVars(startNode.data.threadVariables ?? []);
+
+  // 构建线程输出变量池初始值
+  const threadOutVars = buildThreadOutVars(startNode.data.threadOutVars ?? []);
+
+  // 初始化线程变量和输出变量到 store
+  const executionStore = executionStoreApi.getState();
+  executionStore.initThreadVars(threadId, threadVars);
+  executionStore.initThreadOutVars(threadId, threadOutVars);
+
+  // 注册线程
+  executionStore.addThread({
+    threadId,
+    startNodeId: startNode.id,
+    startNodeName: startNode.data.label,
+    status: 'running',
+  });
+
+  // 创建终端 Tab
+  executionStore.addTerminalTab({
+    threadId,
+    label: startNode.data.label,
+    status: 'running',
+  });
+
+  // 序列化节点和边数据（移除不可序列化的属性）
+  const serializedNodes = nodes.map(n => ({
+    ...n,
+    // 确保只传递可序列化数据
+    data: { ...n.data },
+  }));
+  const serializedEdges = edges.map(e => ({
+    ...e,
+    data: e.data ? { ...e.data } : undefined,
+  }));
+
+  return {
+    threadId,
+    startNodeId: startNode.id,
+    startNodeName: startNode.data.label,
+    nodes: serializedNodes,
+    edges: serializedEdges,
+    envVars,
+    threadVars,
+    threadOutVars,
+  };
+}
+
+/**
+ * 创建线程执行的 Promise（用于等待线程完成）
+ */
+function createThreadPromise(threadId: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const threadId = `thread-${startNode.id}`;
-
-    // 创建 Worker（Vite 支持的 Worker 导入方式）
-    const worker = new Worker(
-      new URL('./worker/executionWorker.ts', import.meta.url),
-      { type: 'module' },
-    );
-
-    activeWorkers.set(threadId, worker);
-
-    // 构建线程变量池初始值
-    const threadVars = buildThreadVars(startNode.data.threadVariables ?? []);
-
-    // 初始化线程变量到 store
-    useExecutionStore.getState().initThreadVars(threadId, threadVars);
-
-    // 注册线程
-    useExecutionStore.getState().addThread({
-      threadId,
-      startNodeId: startNode.id,
-      startNodeName: startNode.data.label,
-      status: 'running',
-    });
-
-    // 创建终端 Tab
-    useExecutionStore.getState().addTerminalTab({
-      threadId,
-      label: startNode.data.label,
-      status: 'running',
-    });
-
-    // 序列化节点和边数据（移除不可序列化的属性）
-    const serializedNodes = nodes.map(n => ({
-      ...n,
-      // 确保只传递可序列化数据
-      data: { ...n.data },
-    }));
-    const serializedEdges = edges.map(e => ({
-      ...e,
-      data: e.data ? { ...e.data } : undefined,
-    }));
-
-    // 监听 Worker 消息
-    worker.onmessage = (event: MessageEvent<WorkerOutMessage>) => {
-      const msg = event.data;
-      handleWorkerMessage(msg);
-
-      if (msg.type === 'completed') {
-        useExecutionStore.getState().updateThread(threadId, { status: 'completed' });
-        useExecutionStore.getState().updateTerminalTab(threadId, { status: 'completed' });
-        cleanup();
-        resolve();
-      } else if (msg.type === 'error') {
-        useExecutionStore.getState().updateThread(threadId, {
-          status: 'error',
-          error: msg.payload.message,
-        });
-        useExecutionStore.getState().updateTerminalTab(threadId, { status: 'error' });
-        cleanup();
-        reject(new Error(msg.payload.message));
-      }
-    };
-
-    worker.onerror = (error) => {
-      useExecutionStore.getState().updateThread(threadId, {
-        status: 'error',
-        error: error.message || 'Worker 执行出错',
-      });
-      useExecutionStore.getState().updateTerminalTab(threadId, { status: 'error' });
-      cleanup();
-      reject(new Error(error.message || 'Worker 执行出错'));
-    };
-
-    function cleanup() {
-      worker.terminate();
-      activeWorkers.delete(threadId);
-    }
-
-    // 发送启动消息
-    worker.postMessage({
-      type: 'start',
-      payload: {
-        threadId,
-        startNodeId: startNode.id,
-        startNodeName: startNode.data.label,
-        nodes: serializedNodes,
-        edges: serializedEdges,
-        envVars,
-        threadVars,
-      },
-    });
+    threadResolvers.set(threadId, { resolve, reject });
   });
 }
 
 /**
  * 执行整个流程（全局执行按钮调用）
  *
- * 查找所有 event-start 节点，为每个创建独立的 Web Worker 并行执行。
- * 单个 event-start 时也通过 Worker 执行（行为一致）。
+ * 查找所有 event-start 节点，通过 Electron IPC 为每个创建独立的 worker_threads 并行执行。
+ * 单个 event-start 时也通过 worker_threads 执行（行为一致）。
+ *
+ * @param flowStoreApi - 流程 store 实例
+ * @param executionStoreApi - 执行状态 store 实例
  */
-export async function executeFlow(): Promise<void> {
-  const flowStore = useFlowStore.getState();
-  const executionStore = useExecutionStore.getState();
+export async function executeFlow(
+  flowStoreApi: FlowStoreApi,
+  executionStoreApi: ExecutionStoreApi,
+): Promise<void> {
+  const flowStore = flowStoreApi.getState();
+  const executionStore = executionStoreApi.getState();
 
   // 重置状态
   executionStore.resetExecution();
@@ -220,13 +245,39 @@ export async function executeFlow(): Promise<void> {
     const envVars = buildEnvVars(flowStore.environmentVariables);
     const { nodes, edges } = flowStore;
 
-    // 为每个 event-start 创建 Worker 并行执行
-    const promises = startNodes.map((startNode) =>
-      spawnWorkerThread(startNode, nodes, edges, envVars),
+    // 为每个 event-start 构建线程配置
+    const threadConfigs = startNodes.map((startNode) =>
+      buildThreadConfig(startNode, nodes, edges, envVars, executionStoreApi),
     );
 
-    // 等待所有 Worker 完成（使用 allSettled 确保所有线程都有结果）
-    const results = await Promise.allSettled(promises);
+    // 为每个线程创建等待 Promise
+    const threadPromises = threadConfigs.map((config) =>
+      createThreadPromise(config.threadId),
+    );
+
+    // 注册 IPC 消息监听器
+    cleanupIPCListener = window.electronAPI!.onExecutionMessage((msg: WorkerOutMessage) => {
+      handleWorkerMessage(msg, flowStoreApi, executionStoreApi);
+    });
+
+    // 通过 IPC 启动执行
+    const result = await window.electronAPI!.startExecution({ threads: threadConfigs });
+    
+    if (!result.success) {
+      throw new Error('启动执行失败');
+    }
+
+    // 等待所有线程完成（使用 allSettled 确保所有线程都有结果）
+    const results = await Promise.allSettled(threadPromises);
+
+    // 清理 IPC 监听器
+    if (cleanupIPCListener) {
+      cleanupIPCListener();
+      cleanupIPCListener = null;
+    }
+
+    // 清理未完成的 resolvers
+    threadResolvers.clear();
 
     // 检查是否有线程出错
     const errors = results
@@ -235,21 +286,29 @@ export async function executeFlow(): Promise<void> {
 
     if (errors.length > 0) {
       // 部分或全部线程出错
-      const threads = useExecutionStore.getState().threads;
+      const currentExecutionStore = executionStoreApi.getState();
+      const threads = currentExecutionStore.threads;
       const errorDetails = threads
         .filter((t) => t.status === 'error')
         .map((t) => `[${t.startNodeName}] ${t.error}`)
         .join('\n');
-      useExecutionStore.getState().setError(
+      currentExecutionStore.setError(
         errors.length === startNodes.length
           ? `所有线程执行出错:\n${errorDetails}`
           : `部分线程执行出错:\n${errorDetails}`,
       );
     } else {
-      useExecutionStore.getState().setCompleted();
+      executionStoreApi.getState().setCompleted();
     }
   } catch (error) {
-    useExecutionStore.getState().setError(
+    // 清理监听器和 resolvers
+    if (cleanupIPCListener) {
+      cleanupIPCListener();
+      cleanupIPCListener = null;
+    }
+    threadResolvers.clear();
+    
+    executionStoreApi.getState().setError(
       error instanceof Error ? error.message : String(error),
     );
   }
@@ -259,10 +318,16 @@ export async function executeFlow(): Promise<void> {
  * 从指定 event-start 节点执行（单线执行按钮调用）
  *
  * @param startNodeId - 要执行的 event-start 节点 ID
+ * @param flowStoreApi - 流程 store 实例
+ * @param executionStoreApi - 执行状态 store 实例
  */
-export async function executeFlowFromNode(startNodeId: string): Promise<void> {
-  const flowStore = useFlowStore.getState();
-  const executionStore = useExecutionStore.getState();
+export async function executeFlowFromNode(
+  startNodeId: string,
+  flowStoreApi: FlowStoreApi,
+  executionStoreApi: ExecutionStoreApi,
+): Promise<void> {
+  const flowStore = flowStoreApi.getState();
+  const executionStore = executionStoreApi.getState();
 
   // 重置状态
   executionStore.resetExecution();
@@ -279,36 +344,81 @@ export async function executeFlowFromNode(startNodeId: string): Promise<void> {
     const envVars = buildEnvVars(flowStore.environmentVariables);
     const { nodes, edges } = flowStore;
 
-    // 创建单个 Worker 执行
-    await spawnWorkerThread(startNode, nodes, edges, envVars);
+    // 构建线程配置
+    const threadConfig = buildThreadConfig(startNode, nodes, edges, envVars, executionStoreApi);
 
-    useExecutionStore.getState().setCompleted();
+    // 创建等待 Promise
+    const threadPromise = createThreadPromise(threadConfig.threadId);
+
+    // 注册 IPC 消息监听器
+    cleanupIPCListener = window.electronAPI!.onExecutionMessage((msg: WorkerOutMessage) => {
+      handleWorkerMessage(msg, flowStoreApi, executionStoreApi);
+    });
+
+    // 通过 IPC 启动执行
+    const result = await window.electronAPI!.startExecution({ threads: [threadConfig] });
+    
+    if (!result.success) {
+      throw new Error('启动执行失败');
+    }
+
+    // 等待线程完成
+    await threadPromise;
+
+    // 清理 IPC 监听器
+    if (cleanupIPCListener) {
+      cleanupIPCListener();
+      cleanupIPCListener = null;
+    }
+
+    // 清理 resolvers
+    threadResolvers.clear();
+
+    executionStoreApi.getState().setCompleted();
   } catch (error) {
-    useExecutionStore.getState().setError(
+    // 清理监听器和 resolvers
+    if (cleanupIPCListener) {
+      cleanupIPCListener();
+      cleanupIPCListener = null;
+    }
+    threadResolvers.clear();
+    
+    executionStoreApi.getState().setError(
       error instanceof Error ? error.message : String(error),
     );
   }
 }
 
 /**
- * 停止执行（停止所有活跃的 Worker 线程）
+ * 停止执行（通过 IPC 停止所有活跃的 worker_threads）
+ *
+ * @param executionStoreApi - 执行状态 store 实例
  */
-export function stopFlow(): void {
-  // 向所有活跃 Worker 发送停止信号并终止
-  for (const [threadId, worker] of activeWorkers) {
-    try {
-      worker.postMessage({ type: 'stop' });
-      worker.terminate();
-    } catch {
-      // Worker 可能已终止
-    }
-    // 更新线程状态
-    useExecutionStore.getState().updateThread(threadId, {
+export function stopFlow(executionStoreApi: ExecutionStoreApi): void {
+  // 通过 IPC 停止所有活跃的 Worker
+  window.electronAPI!.stopExecution();
+
+  // 更新所有线程状态为停止
+  const executionStore = executionStoreApi.getState();
+  for (const thread of executionStore.threads) {
+    executionStore.updateThread(thread.threadId, {
       status: 'error',
       error: '用户停止执行',
     });
-    useExecutionStore.getState().updateTerminalTab(threadId, { status: 'error' });
+    executionStore.updateTerminalTab(thread.threadId, { status: 'error' });
   }
-  activeWorkers.clear();
-  useExecutionStore.getState().stopExecution();
+
+  // 清理监听器和 resolvers
+  if (cleanupIPCListener) {
+    cleanupIPCListener();
+    cleanupIPCListener = null;
+  }
+  
+  // Reject 所有待完成的线程 Promise
+  for (const [_threadId, resolver] of threadResolvers.entries()) {
+    resolver.reject(new Error('用户停止执行'));
+  }
+  threadResolvers.clear();
+
+  executionStore.stopExecution();
 }

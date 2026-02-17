@@ -1,9 +1,9 @@
-import { app, BrowserWindow, nativeTheme } from 'electron';
+import { app, BrowserWindow, nativeTheme, Menu } from 'electron';
 import path from 'path';
 import { registerFileHandlers } from './ipc/fileHandlers';
 import { registerThemeHandlers } from './ipc/themeHandlers';
 import { registerProjectHandlers } from './ipc/projectHandlers';
-import { createAppMenu } from './menu';
+import { registerExecutionHandlers } from './ipc/executionHandlers';
 import { ViteDevServer } from './utils/viteServer';
 
 const isDev = !app.isPackaged;
@@ -17,6 +17,7 @@ async function createWindow() {
     height: 900,
     minWidth: 900,
     minHeight: 600,
+    ...(!isMac ? { autoHideMenuBar: true } : {}),
     ...(isMac ? { titleBarStyle: 'hiddenInset' } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -25,13 +26,14 @@ async function createWindow() {
     },
   });
 
+  // 隐藏菜单栏
+  Menu.setApplicationMenu(null);
+
   // 注册 IPC 处理器
   registerFileHandlers();
   registerThemeHandlers(mainWindow);
   registerProjectHandlers();
-
-  // 设置应用菜单
-  createAppMenu(mainWindow);
+  registerExecutionHandlers(mainWindow);
 
   // 加载页面
   if (isDev) {

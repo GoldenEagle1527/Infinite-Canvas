@@ -68,6 +68,17 @@
   opacity: 1;
 }
 
+/* 发布按钮特殊样式 */
+.publishButton {
+  composes: menuItem;
+  color: var(--accent-color);
+  font-weight: 600;
+}
+
+.publishButton:hover {
+  background-color: rgba(0, 122, 255, 0.1);
+}
+
 /* 执行按钮特殊样式 */
 .runButton {
   composes: menuItem;

@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import type { InputVariable, InputVariableSource, VariableType } from '@/types';
 import styles from './SettingsPanel.module.css';
 import KeyValueEditor from './KeyValueEditor';
@@ -20,9 +20,9 @@ const VARIABLE_TYPES: { value: VariableType; label: string }[] = [
 ];
 
 export default function InputVarsSection({ nodeId }: Props) {
-  const nodes = useFlowStore((s) => s.nodes);
-  const updateInputVar = useFlowStore((s) => s.updateInputVar);
-  const getUpstreamNodes = useFlowStore((s) => s.getUpstreamNodes);
+  const nodes = useProjectFlowStore((s) => s.nodes);
+  const updateInputVar = useProjectFlowStore((s) => s.updateInputVar);
+  const getUpstreamNodes = useProjectFlowStore((s) => s.getUpstreamNodes);
 
   const currentNode = nodes.find((n) => n.id === nodeId);
   const inputVars = currentNode?.data.inputVars ?? [];
@@ -30,7 +30,7 @@ export default function InputVarsSection({ nodeId }: Props) {
   const upstreamNodes = useMemo(() => getUpstreamNodes(nodeId), [getUpstreamNodes, nodeId]);
 
   // 收集环境变量
-  const environmentVariables = useFlowStore((s) => s.environmentVariables);
+  const environmentVariables = useProjectFlowStore((s) => s.environmentVariables);
   const allGlobalVars = useMemo(() => {
     return environmentVariables.map((gv) => ({
       nodeLabel: 'Global',
@@ -102,6 +102,13 @@ export default function InputVarsSection({ nodeId }: Props) {
   const handleThreadVarChange = useCallback(
     (varId: string, variableName: string) => {
       updateInputVar(nodeId, varId, { source: { type: 'threadVar', variableName } });
+    },
+    [nodeId, updateInputVar],
+  );
+
+  const handleDescriptionChange = useCallback(
+    (varId: string, description: string) => {
+      updateInputVar(nodeId, varId, { description });
     },
     [nodeId, updateInputVar],
   );
@@ -325,6 +332,14 @@ export default function InputVarsSection({ nodeId }: Props) {
                 </div>
               </div>
             </div>
+            
+            {/* 变量描述输入区域 */}
+            <textarea
+              className={styles.varDescriptionTextarea}
+              value={v.description || ''}
+              onChange={(e) => handleDescriptionChange(v.id, e.target.value)}
+              placeholder="变量描述（可选，将用于代码提示）"
+            />
           </div>
         ))}
       </div>

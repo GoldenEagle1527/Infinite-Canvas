@@ -32,4 +32,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 参数缓存 API
   readParamsCache: (projectId: string) => ipcRenderer.invoke('params-cache:read', projectId),
   saveParamsCache: (projectId: string, cacheData: string) => ipcRenderer.invoke('params-cache:save', projectId, cacheData),
+  
+  // 版本控制 API
+  listVersions: (projectId: string) => ipcRenderer.invoke('versions:list', projectId),
+  publishVersion: (projectId: string, description: string, snapshotJson: string) => ipcRenderer.invoke('versions:publish', projectId, description, snapshotJson),
+  readVersion: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:read', projectId, versionId),
+  deleteVersion: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:delete', projectId, versionId),
+  
+  // 执行 API
+  startExecution: (payload: any) => ipcRenderer.invoke('execution:start', payload),
+  stopExecution: () => ipcRenderer.invoke('execution:stop'),
+  onExecutionMessage: (callback: (msg: any) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, msg: any) => callback(msg);
+    ipcRenderer.on('execution:message', handler);
+    return () => {
+      ipcRenderer.removeListener('execution:message', handler);
+    };
+  },
 });

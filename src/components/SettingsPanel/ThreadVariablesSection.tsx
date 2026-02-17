@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import type { VariableType } from '@/types';
 import KeyValueEditor from './KeyValueEditor';
 import ArrayEditor from './ArrayEditor';
@@ -20,10 +20,10 @@ const VARIABLE_TYPES: { value: VariableType; label: string }[] = [
 ];
 
 export default function ThreadVariablesSection({ nodeId }: Props) {
-  const nodes = useFlowStore((s) => s.nodes);
-  const addThreadVariable = useFlowStore((s) => s.addThreadVariable);
-  const removeThreadVariable = useFlowStore((s) => s.removeThreadVariable);
-  const updateThreadVariable = useFlowStore((s) => s.updateThreadVariable);
+  const nodes = useProjectFlowStore((s) => s.nodes);
+  const addThreadVariable = useProjectFlowStore((s) => s.addThreadVariable);
+  const removeThreadVariable = useProjectFlowStore((s) => s.removeThreadVariable);
+  const updateThreadVariable = useProjectFlowStore((s) => s.updateThreadVariable);
 
   const currentNode = nodes.find((n) => n.id === nodeId);
   const threadVars = currentNode?.data.threadVariables ?? [];
@@ -45,6 +45,20 @@ export default function ThreadVariablesSection({ nodeId }: Props) {
   const handleDefaultValueChange = useCallback(
     (varId: string, defaultValue: string) => {
       updateThreadVariable(nodeId, varId, { defaultValue });
+    },
+    [nodeId, updateThreadVariable],
+  );
+
+  const handleDescriptionChange = useCallback(
+    (varId: string, description: string) => {
+      updateThreadVariable(nodeId, varId, { description });
+    },
+    [nodeId, updateThreadVariable],
+  );
+
+  const handleRequiredChange = useCallback(
+    (varId: string, required: boolean) => {
+      updateThreadVariable(nodeId, varId, { required });
     },
     [nodeId, updateThreadVariable],
   );
@@ -115,6 +129,13 @@ export default function ThreadVariablesSection({ nodeId }: Props) {
           <div key={v.id} className={styles.varItem}>
             <div className={styles.varItemHeader}>
               <input
+                type="checkbox"
+                className={styles.requiredCheckbox}
+                checked={v.required ?? false}
+                onChange={(e) => handleRequiredChange(v.id, e.target.checked)}
+                title="勾选表示此变量为必填项"
+              />
+              <input
                 className={styles.inputSmall}
                 type="text"
                 value={v.name}
@@ -143,6 +164,14 @@ export default function ThreadVariablesSection({ nodeId }: Props) {
             <div className={styles.varItemBody}>
               {renderValueInput(v.id, v.type, v.defaultValue)}
             </div>
+            
+            {/* 变量描述输入区域 */}
+            <textarea
+              className={styles.varDescriptionTextarea}
+              value={v.description || ''}
+              onChange={(e) => handleDescriptionChange(v.id, e.target.value)}
+              placeholder="变量描述（可选，将用于代码提示）"
+            />
           </div>
         ))}
       </div>

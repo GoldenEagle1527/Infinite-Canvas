@@ -10,6 +10,7 @@ export type {
   OutputVariable,
   GlobalVariable,
   ThreadVariable,
+  ThreadOutVariable,
   NodeType,
   NodeExecutionStatus,
   BeaconConfig,
@@ -20,6 +21,7 @@ export type {
   FlowNode,
   FlowEdge,
   FlowDocument,
+  WorkflowVersion,
 } from './node';
 
 // 执行相关类型

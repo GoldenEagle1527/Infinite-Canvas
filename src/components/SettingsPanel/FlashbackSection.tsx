@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import type { FlashbackConfig } from '@/types';
 import styles from './SettingsPanel.module.css';
 
@@ -9,10 +9,10 @@ interface Props {
 }
 
 export default function FlashbackSection({ nodeId, config }: Props) {
-  const updateNodeData = useFlowStore((s) => s.updateNodeData);
-  const setFlashbackLink = useFlowStore((s) => s.setFlashbackLink);
-  const nodes = useFlowStore((s) => s.nodes);
-  const getReachableNodesFromEventStart = useFlowStore((s) => s.getReachableNodesFromEventStart);
+  const updateNodeData = useProjectFlowStore((s) => s.updateNodeData);
+  const setFlashbackLink = useProjectFlowStore((s) => s.setFlashbackLink);
+  const nodes = useProjectFlowStore((s) => s.nodes);
+  const getReachableNodesFromEventStart = useProjectFlowStore((s) => s.getReachableNodesFromEventStart);
 
   const currentConfig: FlashbackConfig = config ?? {
     targetSource: { type: 'static', beaconNodeId: '' },
@@ -26,7 +26,7 @@ export default function FlashbackSection({ nodeId, config }: Props) {
   }, [nodes, nodeId, getReachableNodesFromEventStart]);
 
   // 获取上游可引用的节点（用于动态模式）
-  const getUpstreamNodes = useFlowStore((s) => s.getUpstreamNodes);
+  const getUpstreamNodes = useProjectFlowStore((s) => s.getUpstreamNodes);
   const upstreamNodes = useMemo(
     () => getUpstreamNodes(nodeId),
     [getUpstreamNodes, nodeId],

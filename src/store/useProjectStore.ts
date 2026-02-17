@@ -1,9 +1,6 @@
 import { create } from 'zustand';
 import type { ProjectMetadata, AppSettings, CreateProjectRequest } from '@/types/project';
-import { deserializeFlow, serializeFlow } from '@/utils/serialization';
-import { useFlowStore } from './useFlowStore';
-import { useHistoryStore } from './useHistoryStore';
-import { useParamsCacheStore } from './useParamsCacheStore';
+import { serializeFlow } from '@/utils/serialization';
 
 interface ProjectStore {
   // 状态
@@ -100,61 +97,16 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     }
   },
 
-  // 打开项目
+  // 打开项目（仅设置当前项目元数据，数据加载由 ProjectCanvas 负责）
   openProject: async (projectId) => {
-    if (!window.electronAPI?.openProject) {
-      set({ error: 'Electron API not available' });
-      return false;
+    const project = get().projects.find((p) => p.id === projectId);
+    if (project) {
+      set({ currentProject: project });
+      return true;
     }
 
-    set({ isLoading: true, error: null });
-
-    try {
-      const flowJson = await window.electronAPI.openProject(projectId);
-      const flowDoc = deserializeFlow(flowJson);
-
-      const project = get().projects.find((p) => p.id === projectId);
-      if (project) {
-        set({ currentProject: project, isLoading: false });
-        
-        // 清空历史记录
-        useHistoryStore.getState().clearHistory();
-        
-        // 导入到 FlowStore
-        useFlowStore.getState().setFlow(
-          flowDoc.nodes,
-          flowDoc.edges,
-          flowDoc.environmentVariables
-        );
-
-        // 加载参数缓存
-        if (window.electronAPI?.readParamsCache) {
-          try {
-            const cacheJson = await window.electronAPI.readParamsCache(projectId);
-            if (cacheJson) {
-              useParamsCacheStore.getState().loadFromJson(cacheJson);
-            } else {
-              // 缓存文件不存在，清空缓存
-              useParamsCacheStore.getState().clearCache();
-            }
-          } catch (error) {
-            console.warn('Failed to load params cache:', error);
-            useParamsCacheStore.getState().clearCache();
-          }
-        }
-
-        return true;
-      }
-
-      set({ error: 'Project not found', isLoading: false });
-      return false;
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : 'Failed to open project',
-        isLoading: false,
-      });
-      return false;
-    }
+    set({ error: 'Project not found' });
+    return false;
   },
 
   // 删除项目
@@ -246,9 +198,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   // 关闭当前项目
   closeCurrentProject: () => {
     set({ currentProject: null });
-    useHistoryStore.getState().clearHistory();
-    useFlowStore.getState().setFlow([], []);
-    useParamsCacheStore.getState().clearCache();
   },
 
   // 加载设置

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useFlowStore } from '@/store/useFlowStore';
+import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import styles from './SettingsPanel.module.css';
 
 interface Props {
@@ -8,7 +8,7 @@ interface Props {
 }
 
 export default function NodeNameSection({ nodeId, label }: Props) {
-  const updateNodeData = useFlowStore((s) => s.updateNodeData);
+  const updateNodeData = useProjectFlowStore((s) => s.updateNodeData);
 
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {

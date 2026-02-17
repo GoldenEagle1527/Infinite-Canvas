@@ -2,13 +2,21 @@
   width: 100vw;
   height: 100vh;
   display: flex;
+  flex-direction: column;
   overflow: hidden;
   background: var(--bg-canvas);
-  position: relative;
 }
 
-.canvasArea {
+.content {
   flex: 1;
   position: relative;
+  overflow: hidden;
+}
+
+.tabPanel {
+  width: 100%;
   height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
 }

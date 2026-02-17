@@ -3,7 +3,7 @@ import { NodeProps, Handle, Position } from 'reactflow';
 import type { NodeData, NodeType } from '@/types';
 import { calculateNodeWidth } from '@/utils/nodeUtils';
 import { executeFlowFromNode, stopFlow } from '@/engine/executor';
-import { useExecutionStore } from '@/store/useExecutionStore';
+import { useProjectStores, useProjectExecutionStore } from '@/store/ProjectStoreContext';
 import styles from './CustomNode.module.css';
 
 /** 8 个端点配置：顶部3 + 左右各1 + 底部3 */
@@ -46,7 +46,8 @@ function getTypeIcon(nodeType: NodeType): string {
  */
 const CustomNode = memo(({ id, data, selected }: NodeProps<NodeData>) => {
   const typeIcon = getTypeIcon(data.nodeType);
-  const isRunning = useExecutionStore((s) => s.isRunning);
+  const { flowStore, executionStore } = useProjectStores();
+  const isRunning = useProjectExecutionStore((s) => s.isRunning);
 
   const width = useMemo(() => {
     return calculateNodeWidth(data.label);
@@ -56,11 +57,11 @@ const CustomNode = memo(({ id, data, selected }: NodeProps<NodeData>) => {
     e.stopPropagation();
     e.preventDefault();
     if (isRunning) {
-      stopFlow();
+      stopFlow(executionStore);
     } else {
-      executeFlowFromNode(id);
+      executeFlowFromNode(id, flowStore, executionStore);
     }
-  }, [id, isRunning]);
+  }, [id, isRunning, flowStore, executionStore]);
 
   return (
     <div
