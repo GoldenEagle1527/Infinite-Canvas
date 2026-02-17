@@ -37,8 +37,7 @@ export interface InputVariable {
 export type InputVariableSource =
   | { type: 'manual'; value: string }                          // 手动填写默认值
   | { type: 'upstream'; nodeId: string; variableName: string } // 引用上游节点输出
-  | { type: 'env'; variableName: string }                      // 环境变量
-  | { type: 'threadVar'; variableName: string };               // 新增：引用线程变量池
+  | { type: 'env'; variableName: string };                     // 环境变量
 
 // 输出变量
 export interface OutputVariable {
@@ -46,14 +45,6 @@ export interface OutputVariable {
   name: string;           // 输出变量名，在代码中通过 setOutput 设置
   type: VariableType;     // 变量类型
   description?: string;   // 可选描述
-}
-
-// 全局变量定义
-export interface GlobalVariable {
-  id: string;
-  name: string;
-  type: VariableType;     // 变量类型
-  defaultValue: string;   // JSON 字符串
 }
 
 // 线程变量定义（event-start 节点的变量池）
@@ -75,6 +66,14 @@ export interface ThreadOutVariable {
   description?: string;  // 可选描述，用于代码智能提示
 }
 
+// 全局变量定义
+export interface GlobalVariable {
+  id: string;
+  name: string;
+  type: VariableType;     // 变量类型
+  defaultValue: string;   // JSON 字符串
+}
+
 // 节点类型
 export type NodeType =
   | 'event-start'        // 事件开始 - 执行入口
@@ -84,10 +83,11 @@ export type NodeType =
 // 节点执行状态（用于可视化反馈）
 export type NodeExecutionStatus = 'idle' | 'running' | 'completed' | 'error' | 'skipped';
 
-// 闪回目标来源
-export type FlashbackTargetSource =
-  | { type: 'static'; targetNodeId: string }                  // 静态选择普通节点
-  | { type: 'dynamic'; nodeId: string; variableName: string };  // 引用上游节点输出变量（值为目标节点ID或标签）
+// 闪回目标来源（只支持静态模式）
+export type FlashbackTargetSource = {
+  type: 'static';
+  targetNodeId: string;
+};
 
 // 闪回配置
 export interface FlashbackConfig {
@@ -108,9 +108,9 @@ export interface NodeData {
   functionSignature?: FunctionSignature;
   // 类型特有配置
   flashbackConfig?: FlashbackConfig;
-  // 新增：线程变量池（仅 event-start 节点使用）
+  // 线程变量池（仅 event-start 节点使用）
   threadVariables?: ThreadVariable[];
-  // 新增：线程输出变量池（仅 event-start 节点使用）
+  // 线程输出变量池（仅 event-start 节点使用）
   threadOutVars?: ThreadOutVariable[];
 }
 

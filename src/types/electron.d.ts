@@ -28,11 +28,52 @@ export interface ElectronAPI {
   // 版本控制 API
   listVersions?: (projectId: string) => Promise<WorkflowVersion[]>;
   publishVersion?: (projectId: string, description: string, snapshotJson: string) => Promise<WorkflowVersion>;
+  publishVersionWithCompile?: (
+    projectId: string,
+    description: string,
+    snapshotJson: string,
+    compilePayload: {
+      startNodeId: string;
+      nodes: any[];
+      edges: any[];
+      envVars: Record<string, any>;
+      threadVars: Record<string, any>;
+      threadOutVars: Record<string, any>;
+    }
+  ) => Promise<{
+    success: boolean;
+    version?: WorkflowVersion;
+    errors?: Array<{ nodeId: string; nodeName: string; message: string; line?: number; column?: number }>;
+  }>;
   readVersion?: (projectId: string, versionId: string) => Promise<WorkflowVersion>;
   deleteVersion?: (projectId: string, versionId: string) => Promise<boolean>;
 
   // 执行 API
-  startExecution: (payload: any) => Promise<{ success: boolean }>;
+  compileAndRun: (payload: {
+    threads: Array<{
+      threadId: string;
+      startNodeId: string;
+      startNodeName: string;
+      nodes: any[];
+      edges: any[];
+      envVars: Record<string, any>;
+      threadVars: Record<string, any>;
+      threadOutVars: Record<string, any>;
+    }>
+  }) => Promise<{ success: boolean }>;
+  compileOnly: (payload: {
+    startNodeId: string;
+    nodes: any[];
+    edges: any[];
+    envVars: Record<string, any>;
+    threadVars: Record<string, any>;
+    threadOutVars: Record<string, any>;
+  }) => Promise<{
+    success: boolean;
+    jsCode?: string;
+    errors?: Array<{ nodeId: string; nodeName: string; message: string; line?: number; column?: number }>;
+    contentHash?: string;
+  }>;
   stopExecution: () => Promise<{ success: boolean }>;
   onExecutionMessage: (callback: (msg: any) => void) => () => void;
 }

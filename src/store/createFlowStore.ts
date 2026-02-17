@@ -80,9 +80,6 @@ export interface FlowStore {
   // 画布操作
   getUpstreamNodes: (nodeId: string) => FlowNode[];
   findEventStartNode: () => FlowNode | undefined;
-  findAllEventStartNodes: () => FlowNode[];
-  findOwnerEventStart: (nodeId: string) => FlowNode | undefined;
-  getReachableNodesFromEventStart: (nodeId: string) => Set<string>;
 
   // 序列化
   setFlow: (nodes: FlowNode[], edges: FlowEdge[], environmentVariables?: GlobalVariable[]) => void;
@@ -136,6 +133,16 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
 
     // 节点操作
     addNode: (nodeType, position) => {
+      // 如果是 event-start 类型，检查画布中是否已有
+      if (nodeType === 'event-start') {
+        const { nodes } = get();
+        const hasEventStart = nodes.some((n) => n.data.nodeType === 'event-start');
+        if (hasEventStart) {
+          console.warn('画布中已存在事件开始节点，无法添加更多');
+          return;
+        }
+      }
+
       const id = generateNodeId();
       const data = createDefaultNodeData(nodeType);
       const newNode: FlowNode = {
@@ -150,6 +157,13 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
     },
 
     removeNode: (nodeId) => {
+      // 禁止删除 event-start 节点
+      const { nodes } = get();
+      const node = nodes.find((n) => n.id === nodeId);
+      if (node?.data.nodeType === 'event-start') {
+        console.warn('事件开始节点不可删除');
+        return;
+      }
       set((state) => ({
         nodes: state.nodes.filter((n) => n.id !== nodeId),
         edges: state.edges.filter(
@@ -214,23 +228,6 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
               };
             }
             // 如果目标不在复制范围内，保持原ID（用户需要手动重新绑定）
-          }
-          // dynamic 类型的 targetSource 中如果引用了被复制的节点ID，也需要映射
-          if (config.targetSource.type === 'dynamic' && config.targetSource.nodeId) {
-            const newNodeId = idMapping.get(config.targetSource.nodeId);
-            if (newNodeId) {
-              newNode.data = {
-                ...newNode.data,
-                flashbackConfig: {
-                  ...config,
-                  targetSource: {
-                    type: 'dynamic',
-                    nodeId: newNodeId,
-                    variableName: config.targetSource.variableName
-                  },
-                },
-              };
-            }
           }
         }
         
@@ -697,96 +694,25 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
       return nodes.find((n) => n.data.nodeType === 'event-start');
     },
 
-    findAllEventStartNodes: () => {
-      const { nodes } = get();
-      return nodes.filter((n) => n.data.nodeType === 'event-start');
-    },
-
-    findOwnerEventStart: (nodeId) => {
-      const { nodes, edges } = get();
-      const visited = new Set<string>();
-      const queue = [nodeId];
-
-      while (queue.length > 0) {
-        const currentId = queue.shift()!;
-        if (visited.has(currentId)) continue;
-        visited.add(currentId);
-
-        const currentNode = nodes.find((n) => n.id === currentId);
-        if (currentNode?.data.nodeType === 'event-start') {
-          return currentNode;
-        }
-
-        // 查找所有上游节点（不跟随闪回连线）
-        const upstreamEdges = edges.filter((e) => e.target === currentId && !e.data?.isFlashbackLink);
-        for (const edge of upstreamEdges) {
-          if (!visited.has(edge.source)) {
-            queue.push(edge.source);
-          }
-        }
-      }
-
-      return undefined;
-    },
-
-    getReachableNodesFromEventStart: (nodeId) => {
-      const { nodes, edges } = get();
-      
-      // 找到该节点所属的 event-start（向上回溯）
-      const visited = new Set<string>();
-      const queue = [nodeId];
-      let eventStartId: string | null = null;
-      
-      // 向上查找 event-start
-      while (queue.length > 0) {
-        const currentId = queue.shift()!;
-        if (visited.has(currentId)) continue;
-        visited.add(currentId);
-        
-        const currentNode = nodes.find((n) => n.id === currentId);
-        if (currentNode?.data.nodeType === 'event-start') {
-          eventStartId = currentId;
-          break;
-        }
-        
-        // 查找所有上游节点（不跟随闪回连线）
-        const upstreamEdges = edges.filter((e) => e.target === currentId && !e.data?.isFlashbackLink);
-        for (const edge of upstreamEdges) {
-          if (!visited.has(edge.source)) {
-            queue.push(edge.source);
-          }
-        }
-      }
-      
-      // 如果没找到 event-start，返回空集合
-      if (!eventStartId) {
-        return new Set<string>();
-      }
-      
-      // 从 event-start 向下计算所有可达节点（不跟随闪回连线）
-      const reachable = new Set<string>();
-      const downQueue = [eventStartId];
-      
-      while (downQueue.length > 0) {
-        const currentId = downQueue.shift()!;
-        if (reachable.has(currentId)) continue;
-        reachable.add(currentId);
-        
-        // 获取所有非闪回连线的下游节点
-        const downstreamEdges = edges.filter((e) => e.source === currentId && !e.data?.isFlashbackLink);
-        for (const edge of downstreamEdges) {
-          if (!reachable.has(edge.target)) {
-            downQueue.push(edge.target);
-          }
-        }
-      }
-      
-      return reachable;
-    },
-
     // 序列化
     setFlow: (nodes, edges, environmentVariables = []) => {
       set({ nodes, edges, environmentVariables, selectedNodeId: null });
+
+      // 确保存在一个 event-start 节点
+      const hasEventStart = nodes.some((n) => n.data.nodeType === 'event-start');
+      if (!hasEventStart) {
+        const id = generateNodeId();
+        const data = createDefaultNodeData('event-start');
+        const newNode: FlowNode = {
+          id,
+          type: 'custom',
+          position: { x: 250, y: 200 },
+          data,
+        };
+        set((state) => ({
+          nodes: [...state.nodes, newNode],
+        }));
+      }
     },
   }));
 }

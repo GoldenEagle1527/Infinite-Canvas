@@ -62,11 +62,13 @@ export function useKeyboard() {
         return;
       }
 
-      // Delete / Backspace: 删除选中节点
+      // Delete / Backspace: 删除选中节点（event-start 不可删除）
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         const { nodes, edges, removeNode } = flowStore.getState();
-        const selectedNodes = nodes.filter((n) => n.selected);
+        const selectedNodes = nodes.filter(
+          (n) => n.selected && n.data.nodeType !== 'event-start',
+        );
         if (selectedNodes.length > 0) {
           // 记录历史
           historyStore.getState().pushHistory({ nodes, edges });
@@ -77,6 +79,12 @@ export function useKeyboard() {
 
       // Ctrl+C: 复制选中节点
       if (isCtrlOrMeta && e.key === 'c') {
+        // 如果有文本被选中，允许默认的复制行为
+        const selection = window.getSelection();
+        if (selection && selection.toString().length > 0) {
+          return;
+        }
+
         e.preventDefault();
         const { nodes } = flowStore.getState();
         const selectedNodes = nodes.filter((n) => n.selected);

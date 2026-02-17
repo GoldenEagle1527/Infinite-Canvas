@@ -39,18 +39,6 @@ export default function InputVarsSection({ nodeId }: Props) {
     }));
   }, [environmentVariables]);
 
-  // 收集可用的线程变量（从所在 event-start 节点获取）
-  const allThreadVars = useMemo(() => {
-    // 查找所有 event-start 节点的线程变量
-    return nodes
-      .filter((n) => n.data.nodeType === 'event-start')
-      .flatMap((n) => (n.data.threadVariables ?? []).map((tv) => ({
-        startNodeLabel: n.data.label,
-        varName: tv.name,
-        type: tv.type,
-      })));
-  }, [nodes]);
-
   const handleSourceTypeChange = useCallback(
     (varId: string, type: InputVariableSource['type']) => {
       let source: InputVariableSource;
@@ -65,9 +53,6 @@ export default function InputVarsSection({ nodeId }: Props) {
           break;
         case 'env':
           source = { type: 'env', variableName: '' };
-          break;
-        case 'threadVar':
-          source = { type: 'threadVar', variableName: '' };
           break;
       }
       updateInputVar(nodeId, varId, { source });
@@ -95,13 +80,6 @@ export default function InputVarsSection({ nodeId }: Props) {
   const handleGlobalVarChange = useCallback(
     (varId: string, variableName: string) => {
       updateInputVar(nodeId, varId, { source: { type: 'env', variableName } });
-    },
-    [nodeId, updateInputVar],
-  );
-
-  const handleThreadVarChange = useCallback(
-    (varId: string, variableName: string) => {
-      updateInputVar(nodeId, varId, { source: { type: 'threadVar', variableName } });
     },
     [nodeId, updateInputVar],
   );
@@ -248,29 +226,6 @@ export default function InputVarsSection({ nodeId }: Props) {
         );
       }
 
-      case 'threadVar': {
-        const matchingThreadVars = allThreadVars.filter((tv) => tv.type === v.type);
-        return (
-          <select
-            className={styles.select}
-            value={source.variableName}
-            onChange={(e) => handleThreadVarChange(v.id, e.target.value)}
-          >
-            <option value="">选择线程变量…</option>
-            {matchingThreadVars.length > 0 ? (
-              matchingThreadVars.map((tv, idx) => (
-                <option key={`${tv.varName}-${idx}`} value={tv.varName}>
-                  {tv.varName} ({tv.type}) - {tv.startNodeLabel}
-                </option>
-              ))
-            ) : (
-              <option value="" disabled>
-                无匹配类型的线程变量 (需要: {v.type})
-              </option>
-            )}
-          </select>
-        );
-      }
     }
   };
 
@@ -317,12 +272,6 @@ export default function InputVarsSection({ nodeId }: Props) {
                     onClick={() => handleSourceTypeChange(v.id, 'env')}
                   >
                     环境
-                  </button>
-                  <button
-                    className={v.source.type === 'threadVar' ? styles.radioBtnActive : styles.radioBtn}
-                    onClick={() => handleSourceTypeChange(v.id, 'threadVar')}
-                  >
-                    线程
                   </button>
                 </div>
 

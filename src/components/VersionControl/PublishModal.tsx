@@ -24,7 +24,7 @@ export default function PublishModal({ onClose }: Props) {
       return;
     }
 
-    if (!currentProject || !window.electronAPI?.publishVersion) {
+    if (!currentProject || !window.electronAPI?.publishVersionWithCompile) {
       setError('无法发布版本：项目未打开或 API 不可用');
       return;
     }
@@ -39,8 +39,63 @@ export default function PublishModal({ onClose }: Props) {
         environmentVariables,
       };
 
+      // 查找起始节点（event-start）
+      const startNode = nodes.find((n) => n.data.nodeType === 'event-start');
+      if (!startNode) {
+        setError('无法编译：未找到起始节点（事件开始节点）');
+        setIsPublishing(false);
+        return;
+      }
+
+      // 准备编译payload（包含线程变量）
+      const threadVars = (startNode.data.threadVariables || []).reduce((acc: Record<string, any>, tv: any) => {
+        try {
+          acc[tv.name] = JSON.parse(tv.defaultValue);
+        } catch {
+          acc[tv.name] = tv.defaultValue;
+        }
+        return acc;
+      }, {});
+
+      const threadOutVars = (startNode.data.threadOutVars || []).reduce((acc: Record<string, any>, tv: any) => {
+        try {
+          acc[tv.name] = JSON.parse(tv.defaultValue);
+        } catch {
+          acc[tv.name] = tv.defaultValue;
+        }
+        return acc;
+      }, {});
+
+      const compilePayload = {
+        startNodeId: startNode.id,
+        nodes,
+        edges,
+        envVars: environmentVariables.reduce((acc, ev) => {
+          try {
+            acc[ev.name] = JSON.parse(ev.defaultValue);
+          } catch {
+            acc[ev.name] = ev.defaultValue;
+          }
+          return acc;
+        }, {} as Record<string, any>),
+        threadVars,
+        threadOutVars,
+      };
+
       const snapshotJson = JSON.stringify(snapshot);
-      await window.electronAPI.publishVersion(currentProject.id, description.trim(), snapshotJson);
+      const result = await window.electronAPI.publishVersionWithCompile(
+        currentProject.id,
+        description.trim(),
+        snapshotJson,
+        compilePayload
+      );
+
+      if (!result.success) {
+        // 编译失败，显示错误
+        const errorMessages = result.errors?.map(e => `${e.nodeName || e.nodeId}: ${e.message}`).join('\n') || '编译失败';
+        setError(`编译失败：\n${errorMessages}`);
+        return;
+      }
 
       // 发布成功，关闭模态框
       onClose();

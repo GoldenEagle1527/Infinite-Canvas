@@ -11,6 +11,7 @@ dist/
 dist-electron/
 *.tsbuildinfo
 
+
 # IDE & editors
 .vscode/
 .idea/

@@ -1,25 +1,23 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { ExecutionContext, ExecutionLog, ExecutionThread } from '@/types';
-
-// 终端 Tab 信息
-export interface TerminalTab {
-  threadId: string;
-  label: string;
-  status: 'running' | 'completed' | 'error';
-}
+import type { ExecutionContext, ExecutionLog, CompileError } from '@/types';
 
 export interface ExecutionStore {
   context: ExecutionContext;
   isRunning: boolean;
 
-  // 线程管理
-  threads: ExecutionThread[];
-  threadVars: Record<string, Record<string, any>>;     // threadId -> { varName: value }
-  threadOutVars: Record<string, Record<string, any>>;  // threadId -> { varName: value }
+  // 编译状态管理
+  compileStatus: 'idle' | 'compiling' | 'compiled' | 'error';
+  compileErrors: CompileError[];
+  lastCompileHash: string | null;
 
-  // 终端输出（新增）
-  terminalOutputs: Record<string, string>;  // threadId -> 累积的终端文本
-  terminalTabs: TerminalTab[];              // Tab 列表
+  // 终端输出
+  terminalOutput: string;  // 累积的终端文本
+  hideSystemLogs: boolean; // 是否隐藏系统日志
+
+  // 编译控制
+  setCompiling: () => void;
+  setCompiled: (contentHash: string) => void;
+  setCompileError: (errors: CompileError[]) => void;
 
   // 执行控制
   startExecution: () => void;
@@ -39,21 +37,9 @@ export interface ExecutionStore {
   // 重置
   resetExecution: () => void;
   clearLogs: () => void;
-
-  // 线程操作
-  addThread: (thread: ExecutionThread) => void;
-  updateThread: (threadId: string, updates: Partial<ExecutionThread>) => void;
-  clearThreads: () => void;
-  setThreadVar: (threadId: string, name: string, value: any) => void;
-  initThreadVars: (threadId: string, vars: Record<string, any>) => void;
-  setThreadOutVar: (threadId: string, name: string, value: any) => void;
-  initThreadOutVars: (threadId: string, vars: Record<string, any>) => void;
-
-  // 终端操作（新增）
-  appendTerminalOutput: (threadId: string, text: string) => void;
-  clearTerminalOutputs: () => void;
-  addTerminalTab: (tab: TerminalTab) => void;
-  updateTerminalTab: (threadId: string, updates: Partial<TerminalTab>) => void;
+  
+  // 日志过滤
+  toggleSystemLogs: () => void;
 }
 
 export type ExecutionStoreApi = StoreApi<ExecutionStore>;
@@ -73,7 +59,12 @@ function createInitialContext(): ExecutionContext {
 const MAX_TERMINAL_OUTPUT_LENGTH = 500 * 1024;
 
 // 格式化日志为终端文本行
-function formatLogAsTerminalLine(log: ExecutionLog): string {
+function formatLogAsTerminalLine(log: ExecutionLog, hideSystemLogs: boolean): string {
+  // 如果需要隐藏系统日志且当前日志是系统日志，返回空字符串
+  if (hideSystemLogs && log.isSystem) {
+    return '';
+  }
+  
   const d = new Date(log.timestamp);
   const h = String(d.getHours()).padStart(2, '0');
   const m = String(d.getMinutes()).padStart(2, '0');
@@ -86,14 +77,36 @@ function formatLogAsTerminalLine(log: ExecutionLog): string {
 }
 
 export function createExecutionStore() {
-  return createStore<ExecutionStore>((set) => ({
+  return createStore<ExecutionStore>((set, get) => ({
     context: createInitialContext(),
     isRunning: false,
-    threads: [],
-    threadVars: {},
-    threadOutVars: {},
-    terminalOutputs: {},
-    terminalTabs: [],
+    compileStatus: 'idle',
+    compileErrors: [],
+    lastCompileHash: null,
+    terminalOutput: '',
+    hideSystemLogs: false,
+
+    setCompiling: () => {
+      set({
+        compileStatus: 'compiling',
+        compileErrors: [],
+      });
+    },
+
+    setCompiled: (contentHash) => {
+      set({
+        compileStatus: 'compiled',
+        compileErrors: [],
+        lastCompileHash: contentHash,
+      });
+    },
+
+    setCompileError: (errors) => {
+      set({
+        compileStatus: 'error',
+        compileErrors: errors,
+      });
+    },
 
     startExecution: () => {
       set({
@@ -130,11 +143,9 @@ export function createExecutionStore() {
         // 1. 添加到结构化日志数组
         const newLogs = [...state.context.logs, log];
         
-        // 2. 追加到对应线程的终端输出
-        const threadId = log.threadId || 'main';
-        const currentOutput = state.terminalOutputs[threadId] || '';
-        const newLine = formatLogAsTerminalLine(log);
-        let newOutput = currentOutput + newLine;
+        // 2. 追加到终端输出（根据过滤设置）
+        const newLine = formatLogAsTerminalLine(log, state.hideSystemLogs);
+        let newOutput = state.terminalOutput + newLine;
         
         // 3. 限制长度，超过上限截断头部
         if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
@@ -146,10 +157,7 @@ export function createExecutionStore() {
             ...state.context,
             logs: newLogs,
           },
-          terminalOutputs: {
-            ...state.terminalOutputs,
-            [threadId]: newOutput,
-          },
+          terminalOutput: newOutput,
         };
       });
     },
@@ -226,11 +234,10 @@ export function createExecutionStore() {
       set({
         context: createInitialContext(),
         isRunning: false,
-        threads: [],
-        threadVars: {},
-        threadOutVars: {},
-        terminalOutputs: {},
-        terminalTabs: [],
+        compileStatus: 'idle',
+        compileErrors: [],
+        lastCompileHash: null,
+        terminalOutput: '',
       });
     },
 
@@ -240,75 +247,19 @@ export function createExecutionStore() {
           ...state.context,
           logs: [],
         },
-        terminalOutputs: {},
+        terminalOutput: '',
       }));
     },
 
-    addThread: (thread) => {
-      set((state) => ({
-        threads: [...state.threads, thread],
-      }));
-    },
-
-    updateThread: (threadId, updates) => {
-      set((state) => ({
-        threads: state.threads.map((t) =>
-          t.threadId === threadId ? { ...t, ...updates } : t,
-        ),
-      }));
-    },
-
-    clearThreads: () => {
-      set({ threads: [], threadVars: {}, threadOutVars: {}, terminalOutputs: {}, terminalTabs: [] });
-    },
-
-    setThreadVar: (threadId, name, value) => {
-      set((state) => ({
-        threadVars: {
-          ...state.threadVars,
-          [threadId]: {
-            ...(state.threadVars[threadId] ?? {}),
-            [name]: value,
-          },
-        },
-      }));
-    },
-
-    initThreadVars: (threadId, vars) => {
-      set((state) => ({
-        threadVars: {
-          ...state.threadVars,
-          [threadId]: { ...vars },
-        },
-      }));
-    },
-
-    setThreadOutVar: (threadId, name, value) => {
-      set((state) => ({
-        threadOutVars: {
-          ...state.threadOutVars,
-          [threadId]: {
-            ...(state.threadOutVars[threadId] ?? {}),
-            [name]: value,
-          },
-        },
-      }));
-    },
-
-    initThreadOutVars: (threadId, vars) => {
-      set((state) => ({
-        threadOutVars: {
-          ...state.threadOutVars,
-          [threadId]: { ...vars },
-        },
-      }));
-    },
-
-    // 终端操作
-    appendTerminalOutput: (threadId, text) => {
+    toggleSystemLogs: () => {
       set((state) => {
-        const currentOutput = state.terminalOutputs[threadId] || '';
-        let newOutput = currentOutput + text;
+        const newHideSystemLogs = !state.hideSystemLogs;
+        
+        // 重新生成终端输出，应用新的过滤设置
+        let newOutput = '';
+        for (const log of state.context.logs) {
+          newOutput += formatLogAsTerminalLine(log, newHideSystemLogs);
+        }
         
         // 限制长度
         if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
@@ -316,30 +267,10 @@ export function createExecutionStore() {
         }
         
         return {
-          terminalOutputs: {
-            ...state.terminalOutputs,
-            [threadId]: newOutput,
-          },
+          hideSystemLogs: newHideSystemLogs,
+          terminalOutput: newOutput,
         };
       });
-    },
-
-    clearTerminalOutputs: () => {
-      set({ terminalOutputs: {} });
-    },
-
-    addTerminalTab: (tab) => {
-      set((state) => ({
-        terminalTabs: [...state.terminalTabs, tab],
-      }));
-    },
-
-    updateTerminalTab: (threadId, updates) => {
-      set((state) => ({
-        terminalTabs: state.terminalTabs.map((t) =>
-          t.threadId === threadId ? { ...t, ...updates } : t,
-        ),
-      }));
     },
   }));
 }

@@ -144,9 +144,27 @@
 }
 
 .inputSmall {
-  composes: input;
+  width: 100%;
+  padding: 0 10px;
+  line-height: 30px;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color-light);
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  font-family: inherit;
   height: 28px;
   font-size: 12px;
+}
+
+.inputSmall:focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+}
+
+.inputSmall::placeholder {
+  color: var(--text-tertiary);
 }
 
 .textarea {
@@ -257,10 +275,18 @@
 }
 
 .radioBtnActive {
-  composes: radioBtn;
+  flex: 1;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s ease;
+  user-select: none;
   color: #ffffff;
   background: var(--accent-color);
-  border-color: var(--accent-color);
+  border: 1px solid var(--accent-color);
 }
 
 .radioBtnActive:hover {
@@ -365,17 +391,20 @@
 }
 
 .scrollListInput {
-  composes: scrollList;
+  overflow-y: auto;
+  padding-right: 2px;
   max-height: 200px;
 }
 
 .scrollListOutput {
-  composes: scrollList;
+  overflow-y: auto;
+  padding-right: 2px;
   max-height: 160px;
 }
 
 .scrollListGlobal {
-  composes: scrollList;
+  overflow-y: auto;
+  padding-right: 2px;
   max-height: 300px;
 }
 
@@ -388,11 +417,28 @@
 
 /* ---- 节点名称区 ---- */
 .nameInput {
-  composes: input;
+  width: 100%;
+  padding: 0 10px;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color-light);
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  font-family: inherit;
   font-size: 15px;
   font-weight: 500;
   height: 36px;
   line-height: 34px;
+}
+
+.nameInput:focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+}
+
+.nameInput::placeholder {
+  color: var(--text-tertiary);
 }
 
 /* ---- 行内布局 ---- */
@@ -439,7 +485,9 @@
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color-light);
   border-radius: 8px;
-  padding: 8px;
+  /* padding: 8px;  Removed padding to fix Monaco Editor layout issues */
+  position: relative;
+  overflow: hidden;
 }
 
 .kvRow {
@@ -638,12 +686,34 @@
 }
 
 .templateDropdown {
-  composes: select;
+  width: 100%;
+  padding: 6px 8px;
+  line-height: 1.5;
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  outline: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='%238e8e93' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 28px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
   font-size: 12px;
   font-weight: 500;
   color: var(--accent-color);
-  border-color: var(--border-color);
+  border: 1px solid var(--border-color);
   cursor: pointer;
+}
+
+@media (prefers-color-scheme: dark) {
+  .templateDropdown {
+     background-image: url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='%2398989d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+
+.templateDropdown:focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
 }
 
 .templateDropdown:hover {
@@ -726,4 +796,69 @@
 .requiredCheckbox:focus-visible {
   box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.3);
   outline: none;
+}
+
+/* ---- 代码编辑器工具栏 ---- */
+.toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.templateBtn {
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-color);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.templateBtn:hover {
+  background: var(--bg-tertiary);
+  border-color: var(--accent-color);
+}
+
+/* ---- 焦点陷阱（隐藏）---- */
+.focusTrap {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* ---- 帮助文本 ---- */
+.helpText {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--bg-secondary);
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}
+
+.helpText p {
+  margin: 0;
+  margin-bottom: 4px;
+}
+
+.helpText p:last-child {
+  margin-bottom: 0;
+}
+
+.helpText code {
+  font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+  background: var(--bg-tertiary);
+  padding: 2px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  color: var(--accent-color);
 }

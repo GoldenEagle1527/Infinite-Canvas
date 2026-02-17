@@ -371,7 +371,7 @@ export async function listVersions(
 }
 
 /**
- * 保存新版本
+ * 保存新版本（不包含编译）
  */
 export async function saveVersion(
   projectsDir: string,
@@ -394,6 +394,41 @@ export async function saveVersion(
   
   const versionFilePath = path.join(versionsPath, `${versionId}.json`);
   await fs.writeFile(versionFilePath, JSON.stringify(version, null, 2), 'utf-8');
+  
+  return version;
+}
+
+/**
+ * 保存编译后的JS代码到版本目录
+ */
+export async function saveVersionCompiledCode(
+  projectsDir: string,
+  projectId: string,
+  versionId: string,
+  jsCode: string
+): Promise<void> {
+  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
+  const jsFilePath = path.join(versionsPath, `${versionId}.js`);
+  
+  await fs.writeFile(jsFilePath, jsCode, 'utf-8');
+}
+
+/**
+ * 保存新版本并编译
+ * 将版本快照保存为JSON，同时编译画布并保存JS文件
+ */
+export async function saveVersionWithCompile(
+  projectsDir: string,
+  projectId: string,
+  description: string,
+  snapshot: { nodes: any[]; edges: any[]; environmentVariables: any[] },
+  jsCode: string
+): Promise<WorkflowVersion> {
+  // 1. 保存版本元数据和快照
+  const version = await saveVersion(projectsDir, projectId, description, snapshot);
+  
+  // 2. 保存编译后的JS代码
+  await saveVersionCompiledCode(projectsDir, projectId, version.id, jsCode);
   
   return version;
 }

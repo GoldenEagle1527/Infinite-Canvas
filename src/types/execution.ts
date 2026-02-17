@@ -19,31 +19,41 @@ export interface ExecutionLog {
   nodeName: string;
   level: 'info' | 'warn' | 'error';
   message: string;
-  threadId?: string;         // 新增：所属线程ID
-  startNodeName?: string;    // 新增：起始节点名称
+  threadId?: string;         // 所属线程ID（已废弃，保留用于日志显示）
+  startNodeName?: string;    // 起始节点名称
+  isSystem?: boolean;        // 是否为系统日志（事件并发、跳转、闪回等）
 }
 
-// 执行线程状态
-export interface ExecutionThread {
-  threadId: string;
-  startNodeId: string;
-  startNodeName: string;
-  status: 'running' | 'completed' | 'error';
-  error?: string;
+// ─── 编译相关类型 ─────────────────────────────────────────────────────────────
+
+// 编译错误
+export interface CompileError {
+  nodeId: string;
+  nodeName: string;
+  message: string;
+  line?: number;
+  column?: number;
 }
 
-// Worker 启动消息
+// 编译结果（用于前端显示）
+export interface CompileResult {
+  success: boolean;
+  errors?: CompileError[];
+  contentHash?: string;
+}
+
+// ─── Worker 消息类型（扁平格式，与 runner.ts 发送的格式对齐） ─────────────────
+
+// Worker 启动消息（传给 IPC 的格式）
 export interface WorkerStartMessage {
   type: 'start';
   payload: {
     threadId: string;
     startNodeId: string;
     startNodeName: string;
-    nodes: any[];                      // 序列化后的节点数据
-    edges: any[];                      // 序列化后的边数据
-    envVars: Record<string, any>;      // 环境变量（只读）
-    threadVars: Record<string, any>;   // 线程变量池初始值
-    threadOutVars: Record<string, any>; // 线程输出变量池初始值
+    nodes: any[];
+    edges: any[];
+    envVars: Record<string, any>;
   };
 }
 
@@ -54,12 +64,54 @@ export interface WorkerStopMessage {
 
 export type WorkerInMessage = WorkerStartMessage | WorkerStopMessage;
 
-// Worker 发回主线程的消息
+/**
+ * Worker 发回主线程的消息（扁平结构，与 runner.ts 实际发送格式一致）
+ *
+ * runner.ts 发送扁平消息，例如：
+ *   { type: 'node-status', nodeId, status, threadId }
+ *   { type: 'log', nodeId, nodeName, level, message, threadId, startNodeName }
+ *   { type: 'node-output', nodeId, output, threadId }
+ *   { type: 'var-update', threadId, varName, value }
+ *   { type: 'outvar-update', threadId, varName, value }
+ *   { type: 'completed', threadId }
+ *   { type: 'error', threadId, message, nodeId? }
+ *   { type: 'compile-error', threadId, errors }  (由 executionHandlers 生成)
+ */
 export type WorkerOutMessage =
-  | { type: 'node-status'; threadId: string; payload: { nodeId: string; status: string } }
-  | { type: 'log'; threadId: string; payload: ExecutionLog }
-  | { type: 'node-output'; threadId: string; payload: { nodeId: string; outputs: Record<string, any> } }
-  | { type: 'var-update'; threadId: string; payload: { name: string; value: any } }
-  | { type: 'outvar-update'; threadId: string; payload: { name: string; value: any } }
-  | { type: 'completed'; threadId: string; payload: null }
-  | { type: 'error'; threadId: string; payload: { message: string } };
+  | {
+      type: 'node-status';
+      threadId: string;
+      nodeId: string;
+      status: string;
+    }
+  | {
+      type: 'log';
+      threadId: string;
+      nodeId: string | null;
+      nodeName: string;
+      level: string;
+      message: string;
+      startNodeName: string;
+      isSystem?: boolean;
+    }
+  | {
+      type: 'node-output';
+      threadId: string;
+      nodeId: string;
+      output: Record<string, any>;
+    }
+  | {
+      type: 'completed';
+      threadId: string;
+    }
+  | {
+      type: 'error';
+      threadId: string;
+      message: string;
+      nodeId?: string;
+    }
+  | {
+      type: 'compile-error';
+      threadId: string;
+      errors: CompileError[];
+    };

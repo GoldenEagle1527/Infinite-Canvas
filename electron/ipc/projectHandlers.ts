@@ -1,5 +1,6 @@
 import { ipcMain, dialog } from 'electron';
 import * as projectManager from '../utils/projectManager';
+import { compile } from '../compiler/compiler';
 
 export function registerProjectHandlers() {
   // 获取项目列表
@@ -147,7 +148,7 @@ export function registerProjectHandlers() {
     }
   });
 
-  // 发布新版本
+  // 发布新版本（不编译）
   ipcMain.handle('versions:publish', async (_event, projectId: string, description: string, snapshotJson: string) => {
     try {
       const settings = await projectManager.loadSettings();
@@ -156,6 +157,58 @@ export function registerProjectHandlers() {
       return version;
     } catch (error) {
       console.error('Failed to publish version:', error);
+      throw error;
+    }
+  });
+
+  // 发布新版本并编译
+  ipcMain.handle('versions:publish-with-compile', async (_event, projectId: string, description: string, snapshotJson: string, compilePayload: any) => {
+    try {
+      const settings = await projectManager.loadSettings();
+      const snapshot = JSON.parse(snapshotJson);
+      
+      // 编译画布
+      const {
+        startNodeId,
+        nodes,
+        edges,
+        envVars,
+        threadVars,
+        threadOutVars,
+      } = compilePayload;
+      
+      const compileResult = compile({
+        startNodeId,
+        nodes,
+        edges,
+        envVars: envVars || {},
+        threadVars: threadVars || {},
+        threadOutVars: threadOutVars || {},
+      });
+      
+      if (!compileResult.success) {
+        // 编译失败，返回错误
+        return {
+          success: false,
+          errors: compileResult.errors,
+        };
+      }
+      
+      // 保存版本（包含编译后的JS代码）
+      const version = await projectManager.saveVersionWithCompile(
+        settings.projectsDirectory,
+        projectId,
+        description,
+        snapshot,
+        compileResult.jsCode!
+      );
+      
+      return {
+        success: true,
+        version,
+      };
+    } catch (error) {
+      console.error('Failed to publish version with compile:', error);
       throw error;
     }
   });

@@ -36,11 +36,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 版本控制 API
   listVersions: (projectId: string) => ipcRenderer.invoke('versions:list', projectId),
   publishVersion: (projectId: string, description: string, snapshotJson: string) => ipcRenderer.invoke('versions:publish', projectId, description, snapshotJson),
+  publishVersionWithCompile: (projectId: string, description: string, snapshotJson: string, compilePayload: any) => ipcRenderer.invoke('versions:publish-with-compile', projectId, description, snapshotJson, compilePayload),
   readVersion: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:read', projectId, versionId),
   deleteVersion: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:delete', projectId, versionId),
   
   // 执行 API
-  startExecution: (payload: any) => ipcRenderer.invoke('execution:start', payload),
+  compileAndRun: (payload: any) => ipcRenderer.invoke('execution:compile-and-run', payload),
+  compileOnly: (payload: any) => ipcRenderer.invoke('execution:compile-only', payload),
   stopExecution: () => ipcRenderer.invoke('execution:stop'),
   onExecutionMessage: (callback: (msg: any) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, msg: any) => callback(msg);

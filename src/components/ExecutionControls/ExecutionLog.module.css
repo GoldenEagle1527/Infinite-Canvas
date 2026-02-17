@@ -174,7 +174,8 @@
   color: #f48771;
 }
 
-.clearBtn {
+.clearBtn,
+.filterBtn {
   font-size: 11px;
   padding: 3px 8px;
   border: 1px solid #3e3e42;
@@ -185,9 +186,16 @@
   transition: all 0.1s ease;
 }
 
-.clearBtn:hover {
+.clearBtn:hover,
+.filterBtn:hover {
   background: #505050;
   border-color: #4e4e50;
+}
+
+.filterBtn.active {
+  background: #094771;
+  border-color: #007acc;
+  color: #75beff;
 }
 
 /* ===== 终端输出区域 ===== */
@@ -211,6 +219,8 @@
   overflow-x: auto;
   white-space: pre;
   word-wrap: normal;
+  user-select: text;
+  cursor: text;
 }
 
 .terminal::-webkit-scrollbar {
@@ -282,6 +292,8 @@
 :global([data-theme='light']) .terminal {
   background: #ffffff;
   color: #333333;
+  user-select: text;
+  cursor: text;
 }
 
 :global([data-theme='light']) .terminal::-webkit-scrollbar-track {
@@ -316,15 +328,23 @@
   color: #721c24;
 }
 
-:global([data-theme='light']) .clearBtn {
+:global([data-theme='light']) .clearBtn,
+:global([data-theme='light']) .filterBtn {
   background: #e5e5e5;
   border-color: #c0c0c0;
   color: #333333;
 }
 
-:global([data-theme='light']) .clearBtn:hover {
+:global([data-theme='light']) .clearBtn:hover,
+:global([data-theme='light']) .filterBtn:hover {
   background: #d0d0d0;
   border-color: #a0a0a0;
+}
+
+:global([data-theme='light']) .filterBtn.active {
+  background: #cce5ff;
+  border-color: #007acc;
+  color: #005a9e;
 }
 
 :global([data-theme='light']) .emptyState {
