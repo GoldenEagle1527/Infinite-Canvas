@@ -78,27 +78,22 @@ export interface ThreadOutVariable {
 // 节点类型
 export type NodeType =
   | 'event-start'        // 事件开始 - 执行入口
-  | 'beacon'             // 信标 - 流程锚点，可被闪回跳转到
-  | 'flashback'          // 闪回 - 跳回指定信标节点
+  | 'flashback'          // 闪回 - 跳回指定普通节点
   | 'normal';            // 普通节点 - 自定义 JS 代码
 
 // 节点执行状态（用于可视化反馈）
 export type NodeExecutionStatus = 'idle' | 'running' | 'completed' | 'error' | 'skipped';
 
-// 信标配置
-export interface BeaconConfig {
-  maxHits: number;        // 最大被跳转次数，0 = 无限制，默认 0
-}
-
 // 闪回目标来源
 export type FlashbackTargetSource =
-  | { type: 'static'; beaconNodeId: string }                    // 静态选择信标节点
-  | { type: 'dynamic'; nodeId: string; variableName: string };  // 引用上游节点输出变量
+  | { type: 'static'; targetNodeId: string }                  // 静态选择普通节点
+  | { type: 'dynamic'; nodeId: string; variableName: string };  // 引用上游节点输出变量（值为目标节点ID或标签）
 
 // 闪回配置
 export interface FlashbackConfig {
-  targetSource: FlashbackTargetSource;  // 目标信标来源
-  maxJumps: number;                     // 最大跳转次数，默认 10
+  targetSource: FlashbackTargetSource;  // 目标节点来源
+  maxJumps: number;                     // 闪回节点自身的最大跳转次数，默认 10
+  maxTargetHits: number;                // 目标节点最大被跳转到的次数，0 = 无限制，默认 0
 }
 
 // 节点自定义数据
@@ -112,7 +107,6 @@ export interface NodeData {
   // 缓存解析的函数签名
   functionSignature?: FunctionSignature;
   // 类型特有配置
-  beaconConfig?: BeaconConfig;
   flashbackConfig?: FlashbackConfig;
   // 新增：线程变量池（仅 event-start 节点使用）
   threadVariables?: ThreadVariable[];

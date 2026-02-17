@@ -115,8 +115,6 @@ export default function Canvas() {
     switch (data.nodeType) {
       case 'event-start':
         return 'var(--node-event-start)';
-      case 'beacon':
-        return 'var(--node-beacon)';
       case 'flashback':
         return 'var(--node-flashback)';
       default:

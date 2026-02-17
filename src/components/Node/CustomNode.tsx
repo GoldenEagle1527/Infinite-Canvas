@@ -28,8 +28,6 @@ function getTypeIcon(nodeType: NodeType): string {
   switch (nodeType) {
     case 'event-start':
       return '▶';
-    case 'beacon':
-      return '📍';
     case 'flashback':
       return '⚡';
     case 'normal':

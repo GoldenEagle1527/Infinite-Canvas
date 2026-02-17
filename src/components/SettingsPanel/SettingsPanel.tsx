@@ -4,7 +4,6 @@ import NodeNameSection from './NodeNameSection';
 import InputVarsSection from './InputVarsSection';
 import OutputVarsSection from './OutputVarsSection';
 import CodeEditorSection from './CodeEditorSection';
-import BeaconSection from './BeaconSection';
 import FlashbackSection from './FlashbackSection';
 import ThreadVariablesSection from './ThreadVariablesSection';
 import ThreadOutVarsSection from './ThreadOutVarsSection';
@@ -15,8 +14,6 @@ function getNodeTypeLabel(nodeType: NodeType): string {
   switch (nodeType) {
     case 'event-start':
       return '事件开始';
-    case 'beacon':
-      return '信标';
     case 'flashback':
       return '闪回';
     case 'normal':
@@ -60,12 +57,7 @@ export default function SettingsPanel() {
             <NodeNameSection nodeId={selectedNode.id} label={selectedNode.data.label} />
 
             {/* 根据节点类型渲染不同内容 */}
-            {selectedNode.data.nodeType === 'beacon' ? (
-              <BeaconSection
-                nodeId={selectedNode.id}
-                config={selectedNode.data.beaconConfig}
-              />
-            ) : selectedNode.data.nodeType === 'flashback' ? (
+            {selectedNode.data.nodeType === 'flashback' ? (
               <FlashbackSection
                 nodeId={selectedNode.id}
                 config={selectedNode.data.flashbackConfig}

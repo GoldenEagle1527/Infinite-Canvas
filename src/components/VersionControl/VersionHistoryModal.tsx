@@ -16,7 +16,7 @@ export default function VersionHistoryModal({ onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const currentProject = useProjectStore((s) => s.currentProject);
-  const { flowStore, historyStore } = useProjectStores();
+  const { historyStore } = useProjectStores();
   const setFlow = useProjectFlowStore((s) => s.setFlow);
 
   // 加载版本列表

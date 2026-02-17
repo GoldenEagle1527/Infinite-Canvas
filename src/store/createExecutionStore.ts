@@ -32,8 +32,8 @@ export interface ExecutionStore {
   setError: (error: string) => void;
   setCompleted: () => void;
 
-  // 信标/闪回计数
-  incrementBeaconHit: (nodeId: string) => number;
+  // 闪回/目标节点计数
+  incrementTargetNodeHit: (nodeId: string) => number;
   incrementFlashbackJump: (nodeId: string) => number;
 
   // 重置
@@ -64,7 +64,7 @@ function createInitialContext(): ExecutionContext {
     logs: [],
     currentNodeId: null,
     status: 'idle',
-    beaconHitCounts: {},
+    targetNodeHitCounts: {},
     flashbackJumpCounts: {},
   };
 }
@@ -188,15 +188,15 @@ export function createExecutionStore() {
       }));
     },
 
-    incrementBeaconHit: (nodeId) => {
+    incrementTargetNodeHit: (nodeId) => {
       let newCount = 0;
       set((state) => {
-        newCount = (state.context.beaconHitCounts[nodeId] ?? 0) + 1;
+        newCount = (state.context.targetNodeHitCounts[nodeId] ?? 0) + 1;
         return {
           context: {
             ...state.context,
-            beaconHitCounts: {
-              ...state.context.beaconHitCounts,
+            targetNodeHitCounts: {
+              ...state.context.targetNodeHitCounts,
               [nodeId]: newCount,
             },
           },

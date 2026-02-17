@@ -13,7 +13,6 @@ export type {
   ThreadOutVariable,
   NodeType,
   NodeExecutionStatus,
-  BeaconConfig,
   FlashbackConfig,
   FlashbackTargetSource,
   EdgeData,

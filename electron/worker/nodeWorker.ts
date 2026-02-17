@@ -1,11 +1,11 @@
 /**
  * Node.js Worker Thread 执行器
- * 
+ *
  * 在 worker_threads 中使用 vm 模块执行用户代码，提供完整的 Node.js 能力。
  * 通过 parentPort 与主线程通信：
  *   - 接收: WorkerInMessage (start | stop)
  *   - 发送: WorkerOutMessage (node-status | log | node-output | var-update | completed | error)
- * 
+ *
  * 注意：此文件运行在 Node.js worker_threads 上下文中，不能使用 DOM API 或路径别名。
  */
 
@@ -20,12 +20,12 @@ interface FlowNodeData {
   inputVars: InputVariable[];
   outputVars: OutputVariable[];
   code: string;
-  nodeType: 'event-start' | 'beacon' | 'flashback' | 'normal';
+  nodeType: 'event-start' | 'flashback' | 'normal';
   executionStatus: string;
-  beaconConfig?: { maxHits: number };
   flashbackConfig?: {
-    targetSource: { type: 'static'; beaconNodeId: string } | { type: 'dynamic'; nodeId: string; variableName: string };
+    targetSource: { type: 'static'; targetNodeId: string } | { type: 'dynamic'; nodeId: string; variableName: string };
     maxJumps: number;
+    maxTargetHits: number;
   };
   threadVariables?: ThreadVariable[];
   threadOutVars?: ThreadOutVariable[];
@@ -50,7 +50,7 @@ interface InputVariable {
   id: string;
   name: string;
   type: string;
-  source: 
+  source:
     | { type: 'manual'; value: string }
     | { type: 'upstream'; nodeId: string; variableName: string }
     | { type: 'env'; variableName: string }
@@ -135,7 +135,7 @@ class NodeExecutionError extends Error {
 
 class FlashbackSignal {
   readonly isFlashbackSignal = true;
-  constructor(public readonly targetBeaconId: string) {}
+  constructor(public readonly targetNodeId: string) {}
 }
 
 function isFlashbackSignal(value: unknown): value is FlashbackSignal {
@@ -154,7 +154,7 @@ const nodeOutputs: Record<string, Record<string, any>> = {};
 let envVars: Record<string, any> = {};
 let threadVars: Record<string, any> = {};
 let threadOutVars: Record<string, any> = {};
-const beaconHitCounts: Record<string, number> = {};
+const targetNodeHitCounts: Record<string, number> = {};
 const flashbackJumpCounts: Record<string, number> = {};
 let reachableNodeIds = new Set<string>();
 
@@ -220,12 +220,12 @@ function getDownstreamNodes(
 function computeReachableNodes(startNodeId: string, edges: FlowEdge[]): Set<string> {
   const visited = new Set<string>();
   const queue = [startNodeId];
-  
+
   while (queue.length > 0) {
     const nodeId = queue.shift()!;
     if (visited.has(nodeId)) continue;
     visited.add(nodeId);
-    
+
     // 获取所有非闪回连线的下游节点
     const outEdges = edges.filter((e) => e.source === nodeId && !e.data?.isFlashbackLink);
     for (const edge of outEdges) {
@@ -234,7 +234,7 @@ function computeReachableNodes(startNodeId: string, edges: FlowEdge[]): Set<stri
       }
     }
   }
-  
+
   return visited;
 }
 
@@ -268,7 +268,7 @@ async function executeInSandbox(
 
   // env —— 只读环境变量（冻结对象）
   const envProxy = Object.freeze({ ...envSnapshot });
-  
+
   // threadVars —— 线程变量的可读代理
   const threadVarsLocal = { ...threadVarsSnapshot };
   const threadVarsProxy = new Proxy(threadVarsLocal, {
@@ -311,7 +311,7 @@ async function executeInSandbox(
 
   // 获取项目根目录路径（假设 worker 文件在 electron/worker/ 下）
   const projectRoot = path.resolve(__dirname, '../..');
-  
+
   // 创建沙箱上下文
   const sandbox = {
     // 基础对象
@@ -322,7 +322,7 @@ async function executeInSandbox(
     outVars: threadOutVarsProxy,
     setOutVar: setOutVarFn,
     Port: PORT_ENUM,
-    
+
     // Node.js 完整能力
     require: require,  // 完整的 Node.js require，无白名单限制
     Buffer: Buffer,
@@ -332,32 +332,32 @@ async function executeInSandbox(
     TextDecoder: TextDecoder,
     JSON: JSON,
     AbortController: AbortController,
-    
+
     // 计时器
     setTimeout: setTimeout,
     setInterval: setInterval,
     clearTimeout: clearTimeout,
     clearInterval: clearInterval,
-    
+
     // 网络请求（Node.js 18+ 原生 fetch，无 CORS 限制）
     fetch: fetch,
-    
+
     // process 对象
     process: process,
-    
+
     // 路径相关
     __dirname: projectRoot,
     __filename: path.join(projectRoot, 'user-code.js'),
-    
+
     // Promise 相关
     Promise: Promise,
-    
+
     // 异常处理
     Error: Error,
     TypeError: TypeError,
     RangeError: RangeError,
     SyntaxError: SyntaxError,
-    
+
     // 数学和基础类型
     Math: Math,
     Date: Date,
@@ -372,7 +372,7 @@ async function executeInSandbox(
     WeakSet: WeakSet,
     WeakMap: WeakMap,
     Symbol: Symbol,
-    
+
     // 将 FlashbackSignal 注入沙箱（用于闪回机制）
     FlashbackSignal: FlashbackSignal,
   };
@@ -384,11 +384,11 @@ async function executeInSandbox(
     // 构建包装代码：定义 main 函数并返回
     const wrapperCode = `
       ${code}
-      
+
       if (typeof main !== 'function') {
         throw new Error('代码中必须定义 main 函数');
       }
-      
+
       main;
     `;
 
@@ -453,13 +453,13 @@ async function executePortRoute(
   nodeLabel: string,
 ): Promise<void> {
   const downstream = getDownstreamNodes(nodeId, edges, nodes, targetPort);
-  
+
   if (downstream.length === 0) {
     sendLog(nodeId, nodeLabel, 'warn', `端口 "${targetPort}" 没有连接下游节点`);
   } else {
     sendLog(nodeId, nodeLabel, 'info', `端口路由: ${targetPort}`);
   }
-  
+
   // 标记其他端口下游为 skipped
   const allConnectedEdges = edges.filter((e) => e.source === nodeId);
   const otherHandleIds = [
@@ -471,7 +471,7 @@ async function executePortRoute(
       sendNodeStatus(sn.id, 'skipped');
     }
   }
-  
+
   for (const next of downstream) {
     if (stopped) return;
     await executeNode(next.id, nodes, edges);
@@ -558,77 +558,71 @@ async function executeNode(
       }
 
       case 'normal': {
-        const result = await executeInSandbox(
-          data.code,
-          inputVars,
-          envVars,
-          threadVars,
-          threadOutVars,
-          (message: string) => {
-            sendLog(nodeId, data.label, 'info', message);
-          },
-        );
-
-        // 更新线程变量
-        for (const [name, value] of Object.entries(result.varUpdates)) {
-          threadVars[name] = value;
-          sendVarUpdate(name, value);
-        }
-
-        // 端口路由
-        const { targetPort, cleanOutputs } = extractPortFromResult(result.outputs, data.label);
-
-        // 存储输出
-        nodeOutputs[nodeId] = cleanOutputs;
-        sendNodeOutput(nodeId, cleanOutputs);
-        sendNodeStatus(nodeId, 'completed');
-
-        if (targetPort) {
-          await executePortRoute(nodeId, targetPort, edges, nodes, data.label);
-        } else {
-          const downstream = getDownstreamNodes(nodeId, edges, nodes);
-          for (const next of downstream) {
-            if (stopped) return;
-            await executeNode(next.id, nodes, edges);
-          }
-        }
-        break;
-      }
-
-      case 'beacon': {
-        const config = data.beaconConfig;
-        beaconHitCounts[nodeId] = (beaconHitCounts[nodeId] ?? 0) + 1;
-        const hitCount = beaconHitCounts[nodeId];
-
-        if (config && config.maxHits > 0 && hitCount > config.maxHits) {
-          throw new Error(`信标 "${data.label}" 已达到最大使用次数限制: ${config.maxHits}`);
-        }
-
-        sendNodeStatus(nodeId, 'completed');
-        sendLog(nodeId, data.label, 'info', `📍 信标 (第 ${hitCount} 次经过)`);
-
+        // 普通节点需要循环执行逻辑：自己执行 -> 执行下游 -> 检查是否有指向自己的闪回信号
         let keepLooping = true;
+        let loopCount = 0;
+
         while (keepLooping) {
           keepLooping = false;
+          loopCount++;
+
+          // 如果是循环，则需要重新设置状态为 running
+          if (loopCount > 1) {
+            sendNodeStatus(nodeId, 'running');
+            await delay(100);
+          }
+
+          const result = await executeInSandbox(
+            data.code,
+            inputVars,
+            envVars,
+            threadVars,
+            threadOutVars,
+            (message: string) => {
+              sendLog(nodeId, data.label, 'info', message);
+            },
+          );
+
+          // 更新线程变量
+          for (const [name, value] of Object.entries(result.varUpdates)) {
+            threadVars[name] = value;
+            sendVarUpdate(name, value);
+          }
+
+          // 端口路由
+          const { targetPort, cleanOutputs } = extractPortFromResult(result.outputs, data.label);
+
+          // 存储输出
+          nodeOutputs[nodeId] = cleanOutputs;
+          sendNodeOutput(nodeId, cleanOutputs);
+          sendNodeStatus(nodeId, 'completed');
+
           try {
-            const downstream = getDownstreamNodes(nodeId, edges, nodes);
-            for (const next of downstream) {
-              if (stopped) return;
-              await executeNode(next.id, nodes, edges);
+            if (targetPort) {
+              await executePortRoute(nodeId, targetPort, edges, nodes, data.label);
+            } else {
+              const downstream = getDownstreamNodes(nodeId, edges, nodes);
+              for (const next of downstream) {
+                if (stopped) return;
+                await executeNode(next.id, nodes, edges);
+              }
             }
           } catch (signal) {
-            if (isFlashbackSignal(signal) && signal.targetBeaconId === nodeId) {
-              beaconHitCounts[nodeId] = (beaconHitCounts[nodeId] ?? 0) + 1;
-              const newHitCount = beaconHitCounts[nodeId];
-              if (config && config.maxHits > 0 && newHitCount > config.maxHits) {
-                throw new Error(`信标 "${data.label}" 已达到最大使用次数限制: ${config.maxHits}`);
+            if (isFlashbackSignal(signal) && signal.targetNodeId === nodeId) {
+              // 这是指向自己的闪回信号，需要循环
+              const maxTargetHits = data.flashbackConfig?.maxTargetHits ?? 0;
+
+              targetNodeHitCounts[nodeId] = (targetNodeHitCounts[nodeId] ?? 0) + 1;
+              const hitCount = targetNodeHitCounts[nodeId];
+
+              if (maxTargetHits > 0 && hitCount > maxTargetHits) {
+                throw new Error(`节点 "${data.label}" 已达到最大被跳转次数限制: ${maxTargetHits}`);
               }
-              sendNodeStatus(nodeId, 'running');
-              await delay(100);
-              sendNodeStatus(nodeId, 'completed');
-              sendLog(nodeId, data.label, 'info', `📍 信标被闪回触达 (第 ${newHitCount} 次经过)`);
+
+              sendLog(nodeId, data.label, 'info', `⚡ 被闪回触达 (第 ${hitCount} 次)`);
               keepLooping = true;
             } else {
+              // 不是指向自己的闪回信号，继续向上传递
               throw signal;
             }
           }
@@ -640,26 +634,31 @@ async function executeNode(
         const config = data.flashbackConfig;
         if (!config) throw new Error(`闪回节点 "${data.label}" 缺少配置`);
 
-        let targetBeaconId: string;
+        let targetNodeId: string;
         if (config.targetSource.type === 'static') {
-          targetBeaconId = config.targetSource.beaconNodeId;
-          if (!targetBeaconId) throw new Error(`闪回节点 "${data.label}" 未指定目标信标`);
+          targetNodeId = config.targetSource.targetNodeId;
+          if (!targetNodeId) throw new Error(`闪回节点 "${data.label}" 未指定目标节点`);
         } else {
-          const beaconLabel = nodeOutputs[config.targetSource.nodeId]?.[config.targetSource.variableName];
-          if (!beaconLabel) throw new Error(`闪回节点 "${data.label}" 动态目标未解析到有效信标名称`);
-          const beaconNode = nodes.find((n) => n.data.nodeType === 'beacon' && n.data.label === String(beaconLabel));
-          if (!beaconNode) throw new Error(`未找到名为 "${beaconLabel}" 的信标节点`);
-          targetBeaconId = beaconNode.id;
+          const targetValue = nodeOutputs[config.targetSource.nodeId]?.[config.targetSource.variableName];
+          if (!targetValue) throw new Error(`闪回节点 "${data.label}" 动态目标未解析到有效值`);
+
+          // 尝试按 ID 查找，再按标签查找
+          let targetNode = nodes.find((n) => n.id === String(targetValue) && n.data.nodeType === 'normal');
+          if (!targetNode) {
+            targetNode = nodes.find((n) => n.data.label === String(targetValue) && n.data.nodeType === 'normal');
+          }
+          if (!targetNode) throw new Error(`未找到目标节点 "${targetValue}"`);
+          targetNodeId = targetNode.id;
         }
 
-        const targetNode = nodes.find((n) => n.id === targetBeaconId);
-        if (!targetNode || targetNode.data.nodeType !== 'beacon') {
-          throw new Error(`闪回节点 "${data.label}" 的目标不是信标节点`);
+        const targetNode = nodes.find((n) => n.id === targetNodeId);
+        if (!targetNode || targetNode.data.nodeType !== 'normal') {
+          throw new Error(`闪回节点 "${data.label}" 的目标不是普通节点`);
         }
 
-        // 验证目标信标在当前线程可达范围内
-        if (!reachableNodeIds.has(targetBeaconId)) {
-          throw new Error(`闪回节点 "${data.label}" 的目标信标 "${targetNode.data.label}" 不在当前执行线路内，无法跨线程跳转`);
+        // 验证目标节点在当前线程可达范围内
+        if (!reachableNodeIds.has(targetNodeId)) {
+          throw new Error(`闪回节点 "${data.label}" 的目标节点 "${targetNode.data.label}" 不在当前执行线路内，无法跨线程跳转`);
         }
 
         flashbackJumpCounts[nodeId] = (flashbackJumpCounts[nodeId] ?? 0) + 1;
@@ -668,7 +667,7 @@ async function executeNode(
         if (jumpCount <= config.maxJumps) {
           sendNodeStatus(nodeId, 'completed');
           sendLog(nodeId, data.label, 'info', `⚡ 闪回到 "${targetNode.data.label}" (第 ${jumpCount}/${config.maxJumps} 次)`);
-          throw new FlashbackSignal(targetBeaconId);
+          throw new FlashbackSignal(targetNodeId);
         } else {
           sendNodeStatus(nodeId, 'completed');
           sendLog(nodeId, data.label, 'info', `⚡ 闪回次数已达上限 (${config.maxJumps})，继续执行下游`);
@@ -700,10 +699,10 @@ if (parentPort) {
       stopped = true;
       return;
     }
-    
+
     if (msg.type === 'start') {
       const payload = msg.payload as WorkerStartPayload;
-      
+
       // 初始化 Worker 内部状态
       threadId = payload.threadId;
       stopped = false;
@@ -711,25 +710,25 @@ if (parentPort) {
       envVars = Object.freeze({ ...payload.envVars });
       threadVars = { ...payload.threadVars };
       threadOutVars = { ...payload.threadOutVars };
-      
+
       // 清空上次执行残留
       Object.keys(nodeOutputs).forEach(k => delete nodeOutputs[k]);
-      Object.keys(beaconHitCounts).forEach(k => delete beaconHitCounts[k]);
+      Object.keys(targetNodeHitCounts).forEach(k => delete targetNodeHitCounts[k]);
       Object.keys(flashbackJumpCounts).forEach(k => delete flashbackJumpCounts[k]);
-      
+
       // 计算当前线程可达的节点集合
       reachableNodeIds = computeReachableNodes(payload.startNodeId, payload.edges);
-      
+
       try {
         await executeNode(payload.startNodeId, payload.nodes, payload.edges);
         sendMessage('completed', null);
       } catch (error) {
         if (isFlashbackSignal(error)) {
-          const targetId = error.targetBeaconId;
+          const targetId = error.targetNodeId;
           const targetNode = payload.nodes.find((n) => n.id === targetId);
           const targetLabel = targetNode?.data.label ?? targetId;
           sendMessage('error', {
-            message: `闪回信号未被捕获：目标信标 "${targetLabel}" 不在当前执行路径上`,
+            message: `闪回信号未被捕获：目标节点 "${targetLabel}" 不在当前执行路径上`,
           });
           return;
         }

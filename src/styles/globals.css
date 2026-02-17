@@ -53,7 +53,6 @@
   /* 内置节点类型颜色 */
   --node-event-start: #34c759;
   --node-define-vars: #af52de;
-  --node-beacon: #ff9500;
   --node-flashback: #5856d6;
   --node-normal: #8e8e93;
 
@@ -113,7 +112,6 @@
   /* 内置节点类型颜色 */
   --node-event-start: #30d158;
   --node-define-vars: #bf5af2;
-  --node-beacon: #ff9f0a;
   --node-flashback: #5e5ce6;
   --node-normal: #98989d;
 

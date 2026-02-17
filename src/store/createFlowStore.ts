@@ -42,7 +42,7 @@ export interface FlowStore {
   duplicateNodes: (nodeIds: string[]) => void;
 
   // 闪回连线管理
-  setFlashbackLink: (flashbackNodeId: string, beaconNodeId: string | null) => void;
+  setFlashbackLink: (flashbackNodeId: string, targetNodeId: string | null) => void;
 
   // 节点数据操作 - 输入变量
   addInputVar: (nodeId: string) => void;
@@ -197,23 +197,23 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
         };
       });
 
-      // 修复闪回节点的信标引用：如果目标信标也在复制范围内，则映射到新ID
+      // 修复闪回节点的目标引用：如果目标节点也在复制范围内，则映射到新ID
       for (const newNode of newNodes) {
         if (newNode.data.nodeType === 'flashback' && newNode.data.flashbackConfig) {
           const config = newNode.data.flashbackConfig;
-          if (config.targetSource.type === 'static' && config.targetSource.beaconNodeId) {
-            const newBeaconId = idMapping.get(config.targetSource.beaconNodeId);
-            if (newBeaconId) {
-              // 目标信标也被复制了，更新引用到新的信标ID
+          if (config.targetSource.type === 'static' && config.targetSource.targetNodeId) {
+            const newTargetId = idMapping.get(config.targetSource.targetNodeId);
+            if (newTargetId) {
+              // 目标节点也被复制了，更新引用到新的ID
               newNode.data = {
                 ...newNode.data,
                 flashbackConfig: {
                   ...config,
-                  targetSource: { type: 'static', beaconNodeId: newBeaconId },
+                  targetSource: { type: 'static', targetNodeId: newTargetId },
                 },
               };
             }
-            // 如果目标信标不在复制范围内，保持原ID（用户需要手动重新绑定）
+            // 如果目标不在复制范围内，保持原ID（用户需要手动重新绑定）
           }
           // dynamic 类型的 targetSource 中如果引用了被复制的节点ID，也需要映射
           if (config.targetSource.type === 'dynamic' && config.targetSource.nodeId) {
@@ -653,25 +653,25 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
     },
 
     // 闪回连线管理
-    setFlashbackLink: (flashbackNodeId, beaconNodeId) => {
+    setFlashbackLink: (flashbackNodeId, targetNodeId) => {
       set((state) => {
         // 先移除该闪回节点已有的闪回连线
         const filteredEdges = state.edges.filter(
           (e) => !(e.source === flashbackNodeId && e.data?.isFlashbackLink)
         );
 
-        // 如果有新的目标信标，验证后创建新的闪回连线
-        if (beaconNodeId) {
-          // 验证目标信标节点存在且类型正确
-          const targetNode = state.nodes.find((n) => n.id === beaconNodeId);
-          if (!targetNode || targetNode.data.nodeType !== 'beacon') {
-            console.warn(`setFlashbackLink: 目标节点 ${beaconNodeId} 不是有效的信标节点`);
+        // 如果有新的目标节点，验证后创建新的闪回连线
+        if (targetNodeId) {
+          // 验证目标节点存在且类型正确（必须是普通节点）
+          const targetNode = state.nodes.find((n) => n.id === targetNodeId);
+          if (!targetNode || targetNode.data.nodeType !== 'normal') {
+            console.warn(`setFlashbackLink: 目标节点 ${targetNodeId} 不是有效的普通节点`);
             return { edges: filteredEdges };
           }
           const newEdge: FlowEdge = {
             id: generateEdgeId(),
             source: flashbackNodeId,
-            target: beaconNodeId,
+            target: targetNodeId,
             type: 'smoothstep',
             animated: false,
             data: { isFlashbackLink: true },

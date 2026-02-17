@@ -1,5 +1,4 @@
 import type { NodeType, NodeData } from '@/types';
-import { generateVarId } from './idGenerator';
 import { generateMainFunctionTemplate } from './functionParser';
 
 /**
@@ -73,8 +72,6 @@ export function getDefaultLabel(nodeType: NodeType): string {
   switch (nodeType) {
     case 'event-start':
       return '事件开始';
-    case 'beacon':
-      return '信标';
     case 'flashback':
       return '闪回';
     case 'normal':
@@ -104,18 +101,12 @@ export function createDefaultNodeData(nodeType: NodeType, label?: string): NodeD
       baseData.threadOutVars = [];    // 初始化空的线程输出变量池
       break;
 
-    case 'beacon':
-      // 信标节点，初始化信标配置
-      baseData.beaconConfig = {
-        maxHits: 0,  // 0 = 无限制
-      };
-      break;
-
     case 'flashback':
       // 闪回节点，初始化闪回配置
       baseData.flashbackConfig = {
-        targetSource: { type: 'static', beaconNodeId: '' },
+        targetSource: { type: 'static', targetNodeId: '' },
         maxJumps: 10,
+        maxTargetHits: 0,
       };
       break;
 
