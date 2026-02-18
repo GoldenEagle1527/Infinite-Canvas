@@ -398,13 +398,24 @@ async function runFlow(config: RunnerStartMessage) {
       return;
     }
 
-    // 其他错误
+    // 其他错误 - 提供详细的错误信息和堆栈
     const errorMsg = error instanceof Error ? error.message : String(error);
+    const errorStack = error instanceof Error && error.stack ? error.stack : '';
+    
+    // 发送错误消息
     send({
       type: 'error',
       threadId,
       message: errorMsg,
     });
+    
+    // 如果有堆栈信息，也发送日志
+    if (errorStack) {
+      sendLog(null, startNodeName, 'error', `执行失败: ${errorMsg}`, true);
+      sendLog(null, startNodeName, 'error', `堆栈追踪:\n${errorStack}`, true);
+    } else {
+      sendLog(null, startNodeName, 'error', `执行失败: ${errorMsg}`, true);
+    }
   }
 }
 

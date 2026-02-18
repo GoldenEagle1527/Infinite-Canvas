@@ -97,8 +97,20 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
 
     // ReactFlow 回调
     onNodesChange: (changes) => {
+      // 过滤掉对 event-start 节点的删除操作
+      const filteredChanges = changes.filter((change) => {
+        if (change.type === 'remove') {
+          const node = get().nodes.find((n) => n.id === change.id);
+          if (node?.data.nodeType === 'event-start') {
+            console.warn('事件开始节点不可删除');
+            return false;
+          }
+        }
+        return true;
+      });
+
       set((state) => ({
-        nodes: applyNodeChanges(changes, state.nodes) as FlowNode[],
+        nodes: applyNodeChanges(filteredChanges, state.nodes) as FlowNode[],
       }));
     },
 
@@ -112,6 +124,7 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
       set((state) => {
         // 检查目标节点是否已经有输入连接（闪回装饰连线不计入）
         const targetNodeId = connection.target;
+        const sourceNodeId = connection.source;
         const hasExistingInput = state.edges.some(
           (edge) => edge.target === targetNodeId && !edge.data?.isFlashbackLink
         );
@@ -122,7 +135,29 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
           return state;
         }
 
+        // 更新目标节点的输入变量配置：将所有 upstream 类型的 source.nodeId 更新为新的上游节点
+        const updatedNodes = state.nodes.map((node) => {
+          if (node.id === targetNodeId && node.data.inputVars.length > 0) {
+            const updatedInputVars = node.data.inputVars.map((iv) => {
+              if (iv.source.type === 'upstream' && sourceNodeId) {
+                // 将 upstream 引用更新为新的上游节点ID
+                return {
+                  ...iv,
+                  source: { ...iv.source, nodeId: sourceNodeId },
+                };
+              }
+              return iv;
+            });
+            return {
+              ...node,
+              data: { ...node.data, inputVars: updatedInputVars },
+            };
+          }
+          return node;
+        });
+
         return {
+          nodes: updatedNodes,
           edges: addEdge(
             { ...connection, id: generateEdgeId() },
             state.edges,
@@ -164,14 +199,49 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
         console.warn('事件开始节点不可删除');
         return;
       }
-      set((state) => ({
-        nodes: state.nodes.filter((n) => n.id !== nodeId),
-        edges: state.edges.filter(
-          (e) => e.source !== nodeId && e.target !== nodeId,
-        ),
-        selectedNodeId:
-          state.selectedNodeId === nodeId ? null : state.selectedNodeId,
-      }));
+      
+      set((state) => {
+        // 清理所有引用该节点的输入变量配置
+        const updatedNodes = state.nodes
+          .filter((n) => n.id !== nodeId)
+          .map((n) => {
+            // 检查该节点的输入变量是否引用了被删除的节点
+            if (n.data.inputVars.length > 0) {
+              const hasReference = n.data.inputVars.some(
+                (iv) => iv.source.type === 'upstream' && iv.source.nodeId === nodeId
+              );
+              
+              if (hasReference) {
+                // 将引用重置为 manual 类型
+                const updatedInputVars = n.data.inputVars.map((iv) => {
+                  if (iv.source.type === 'upstream' && iv.source.nodeId === nodeId) {
+                    return {
+                      ...iv,
+                      source: { type: 'manual' as const, value: '' },
+                    };
+                  }
+                  return iv;
+                });
+                
+                return {
+                  ...n,
+                  data: { ...n.data, inputVars: updatedInputVars },
+                };
+              }
+            }
+            return n;
+          });
+        
+        return {
+          nodes: updatedNodes,
+          edges: state.edges.filter(
+            (e) => e.source !== nodeId && e.target !== nodeId,
+          ),
+          selectedNodeId:
+            state.selectedNodeId === nodeId ? null : state.selectedNodeId,
+        };
+      });
+      
       // 同时清理参数缓存
       paramsCacheStore.getState().removeNodeCache(nodeId);
     },

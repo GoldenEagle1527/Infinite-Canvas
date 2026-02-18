@@ -11,9 +11,10 @@ interface Props {
 }
 
 export default function VersionHistoryModal({ onClose }: Props) {
-  const [versions, setVersions] = useState<WorkflowVersion[]>([]);
+  const [versions, setVersions] = useState<Array<WorkflowVersion & { snapshot?: any }>>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [apiPort, setApiPort] = useState(3000);
 
   const currentProject = useProjectStore((s) => s.currentProject);
   const { historyStore } = useProjectStores();
@@ -43,16 +44,39 @@ export default function VersionHistoryModal({ onClose }: Props) {
 
   useEffect(() => {
     void loadVersions();
+    // 加载 API 端口配置
+    (async () => {
+      try {
+        const settings = await window.electronAPI?.getSettings?.();
+        if (settings?.apiPort) {
+          setApiPort(settings.apiPort);
+        }
+      } catch {
+        // 使用默认端口
+      }
+    })();
   }, []);
 
   // 还原版本
-  const handleRestore = async (version: WorkflowVersion) => {
+  const handleRestore = async (version: WorkflowVersion & { snapshot?: any }) => {
     if (!window.confirm(`确定要还原到版本 ${version.id} 吗？\n\n当前未保存的更改将会丢失。`)) {
       return;
     }
 
     try {
-      const { nodes, edges, environmentVariables } = version.snapshot;
+      // 如果没有 snapshot，先加载完整版本数据
+      let snapshot = version.snapshot;
+      if (!snapshot && currentProject && window.electronAPI?.readVersion) {
+        const fullVersion = await window.electronAPI.readVersion(currentProject.id, version.id);
+        snapshot = fullVersion.snapshot;
+      }
+
+      if (!snapshot) {
+        alert('还原失败：无法加载版本快照');
+        return;
+      }
+
+      const { nodes, edges, environmentVariables } = snapshot;
       
       // 恢复画布状态
       setFlow(nodes, edges, environmentVariables);
@@ -123,6 +147,7 @@ export default function VersionHistoryModal({ onClose }: Props) {
                 <VersionCard
                   key={version.id}
                   version={version}
+                  apiPort={apiPort}
                   onRestore={handleRestore}
                   onDelete={handleDelete}
                 />

@@ -32,6 +32,10 @@ export interface AppSettings {
   autoSave?: boolean;
   /** 自动保存间隔（秒） */
   autoSaveInterval?: number;
+  /** HTTP API 服务器端口 */
+  apiPort?: number;
+  /** 是否启用 HTTP API 服务器 */
+  apiEnabled?: boolean;
 }
 
 /**

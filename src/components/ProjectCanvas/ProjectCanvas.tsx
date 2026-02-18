@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { ReactFlowProvider } from 'reactflow';
 import { ProjectStoreProvider, useProjectStores } from '@/store/ProjectStoreContext';
-import { useProjectStore } from '@/store/useProjectStore';
 import { useKeyboard } from '@/hooks/useKeyboard';
 import { useAutoSave } from '@/hooks/useAutoSave';
 import { deserializeFlow } from '@/utils/serialization';
@@ -17,7 +16,7 @@ interface ProjectCanvasProps {
 export default function ProjectCanvas({ projectId }: ProjectCanvasProps) {
   return (
     <ProjectStoreProvider projectId={projectId}>
-      <ProjectCanvasInner />
+      <ProjectCanvasInner projectId={projectId} />
     </ProjectStoreProvider>
   );
 }
@@ -25,17 +24,16 @@ export default function ProjectCanvas({ projectId }: ProjectCanvasProps) {
 /**
  * 内部组件，在 ProjectStoreProvider 内部，可以使用项目级 hooks
  */
-function ProjectCanvasInner() {
+function ProjectCanvasInner({ projectId }: { projectId: string }) {
   const { flowStore, historyStore, paramsCacheStore } = useProjectStores();
   
   // 加载项目数据
   useEffect(() => {
     const loadProjectData = async () => {
-      const currentProject = useProjectStore.getState().currentProject;
-      if (!currentProject || !window.electronAPI?.openProject) return;
+      if (!window.electronAPI?.openProject) return;
       
       try {
-        const projectData = await window.electronAPI.openProject(currentProject.id);
+        const projectData = await window.electronAPI.openProject(projectId);
         if (projectData) {
           const doc = deserializeFlow(projectData);
           flowStore.getState().setFlow(doc.nodes, doc.edges, doc.environmentVariables);
@@ -44,7 +42,7 @@ function ProjectCanvasInner() {
           // 加载参数缓存
           if (window.electronAPI?.readParamsCache) {
             try {
-              const cacheJson = await window.electronAPI.readParamsCache(currentProject.id);
+              const cacheJson = await window.electronAPI.readParamsCache(projectId);
               if (cacheJson) {
                 paramsCacheStore.getState().loadFromJson(cacheJson);
               } else {
@@ -62,11 +60,11 @@ function ProjectCanvasInner() {
     };
     
     void loadProjectData();
-  }, []); // 只在挂载时加载一次
+  }, [projectId, flowStore, historyStore, paramsCacheStore]); // 依赖 projectId
   
   // 这些 hooks 现在会从 ProjectStoreContext 获取 store
   useKeyboard();
-  useAutoSave();
+  useAutoSave(projectId); // 传递 projectId 确保保存到正确的项目
   
   return (
     <ReactFlowProvider>

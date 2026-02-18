@@ -14,18 +14,21 @@
   },
   "dependencies": {
     "@monaco-editor/react": "^4.6.0",
+    "better-sqlite3": "^12.6.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "reactflow": "^11.11.4",
     "zustand": "^4.5.5"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.0",
     "electron": "^28.3.3",
     "electron-builder": "^25.1.8",
+    "electron-rebuild": "^3.2.9",
     "monaco-editor": "^0.55.1",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",

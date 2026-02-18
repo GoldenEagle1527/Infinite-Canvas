@@ -23,10 +23,63 @@ export interface FunctionSignature {
  * 移除代码中的注释
  */
 function removeComments(code: string): string {
-  // 移除多行注释 /* ... */
-  let result = code.replace(/\/\*[\s\S]*?\*\//g, '');
-  // 移除单行注释 //
-  result = result.replace(/\/\/.*$/gm, '');
+  // 逐字符扫描，正确处理字符串内的 // 和 /*
+  let result = '';
+  let i = 0;
+  let inString = false;
+  let stringChar = '';
+
+  while (i < code.length) {
+    const char = code[i];
+
+    if (inString) {
+      result += char;
+      if (char === '\\') {
+        // 转义字符，跳过下一个字符
+        i++;
+        if (i < code.length) result += code[i];
+      } else if (char === stringChar) {
+        inString = false;
+      }
+      i++;
+      continue;
+    }
+
+    // 检测字符串开始
+    if (char === '"' || char === "'" || char === '`') {
+      inString = true;
+      stringChar = char;
+      result += char;
+      i++;
+      continue;
+    }
+
+    // 检测多行注释 /*
+    if (char === '/' && i + 1 < code.length && code[i + 1] === '*') {
+      i += 2;
+      while (i < code.length) {
+        if (code[i] === '*' && i + 1 < code.length && code[i + 1] === '/') {
+          i += 2;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    // 检测单行注释 //
+    if (char === '/' && i + 1 < code.length && code[i + 1] === '/') {
+      i += 2;
+      while (i < code.length && code[i] !== '\n') {
+        i++;
+      }
+      continue;
+    }
+
+    result += char;
+    i++;
+  }
+
   return result;
 }
 
@@ -170,15 +223,22 @@ function splitParameters(paramString: string): string[] {
   
   for (let i = 0; i < paramString.length; i++) {
     const char = paramString[i];
-    const prevChar = i > 0 ? paramString[i - 1] : '';
     
     // 处理字符串
-    if ((char === '"' || char === "'" || char === '`') && prevChar !== '\\') {
+    // 处理字符串，增加对转义引号的处理
+    if ((char === '"' || char === "'" || char === '`')) {
       if (!inString) {
         inString = true;
         stringChar = char;
       } else if (char === stringChar) {
-        inString = false;
+        // 只有当引号未被转义时才关闭字符串
+        let backslashCount = 0;
+        for (let j = i - 1; j >= 0 && paramString[j] === '\\'; j--) {
+          backslashCount++;
+        }
+        if (backslashCount % 2 === 0) {
+          inString = false;
+        }
       }
     }
     

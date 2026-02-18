@@ -222,4 +222,89 @@ export function registerExecutionHandlers(mainWindow: BrowserWindow) {
       };
     }
   });
+  
+  // execution:compile-standalone - 编译为独立可执行的 JS 文件
+  ipcMain.handle('execution:compile-standalone', async (_event, payload: any) => {
+    try {
+      const {
+        startNodeId,
+        nodes,
+        edges,
+        envVars,
+        threadVars,
+        threadOutVars,
+        projectPath,
+      } = payload;
+      
+      if (!projectPath) {
+        throw new Error('projectPath is required for standalone compilation');
+      }
+      
+      // 调用编译器编译（standalone 模式）
+      const compileResult = compile({
+        startNodeId,
+        nodes,
+        edges,
+        envVars: envVars || {},
+        threadVars: threadVars || {},
+        threadOutVars: threadOutVars || {},
+        standalone: true,
+      });
+      
+      if (!compileResult.success) {
+        return {
+          success: false,
+          errors: compileResult.errors,
+        };
+      }
+      
+      // 保存编译产物到 .compiled/standalone.js
+      try {
+        const compiledDir = path.join(projectPath, '.compiled');
+        
+        // 确保目录存在
+        if (!fs.existsSync(compiledDir)) {
+          fs.mkdirSync(compiledDir, { recursive: true });
+        }
+        
+        const filePath = path.join(compiledDir, 'standalone.js');
+        
+        // 写入文件
+        fs.writeFileSync(filePath, compileResult.jsCode!, 'utf-8');
+        
+        // 设置可执行权限（Unix-like 系统）
+        if (process.platform !== 'win32') {
+          fs.chmodSync(filePath, 0o755);
+        }
+        
+        console.log(`[Compiler] Standalone 编译产物已保存: ${filePath}`);
+        
+        return {
+          success: true,
+          filePath,
+          contentHash: compileResult.contentHash,
+        };
+      } catch (saveError) {
+        console.error('[Compiler] 保存 standalone 编译产物失败:', saveError);
+        return {
+          success: false,
+          errors: [{
+            nodeId: '',
+            nodeName: '',
+            message: `保存文件失败: ${saveError instanceof Error ? saveError.message : String(saveError)}`,
+          }],
+        };
+      }
+    } catch (error) {
+      console.error('execution:compile-standalone error:', error);
+      return {
+        success: false,
+        errors: [{
+          nodeId: '',
+          nodeName: '',
+          message: error instanceof Error ? error.message : String(error),
+        }],
+      };
+    }
+  });
 }

@@ -1,17 +1,17 @@
-import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { ExecutionContext, ExecutionLog, CompileError } from '@/types';
+import { createStore, type StoreApi } from "zustand/vanilla";
+import type { ExecutionContext, ExecutionLog, CompileError } from "@/types";
 
 export interface ExecutionStore {
   context: ExecutionContext;
   isRunning: boolean;
 
   // 编译状态管理
-  compileStatus: 'idle' | 'compiling' | 'compiled' | 'error';
+  compileStatus: "idle" | "compiling" | "compiled" | "error";
   compileErrors: CompileError[];
   lastCompileHash: string | null;
 
   // 终端输出
-  terminalOutput: string;  // 累积的终端文本
+  terminalOutput: string; // 累积的终端文本
   hideSystemLogs: boolean; // 是否隐藏系统日志
 
   // 编译控制
@@ -37,7 +37,7 @@ export interface ExecutionStore {
   // 重置
   resetExecution: () => void;
   clearLogs: () => void;
-  
+
   // 日志过滤
   toggleSystemLogs: () => void;
 }
@@ -49,7 +49,7 @@ function createInitialContext(): ExecutionContext {
     nodeOutputs: {},
     logs: [],
     currentNodeId: null,
-    status: 'idle',
+    status: "idle",
     targetNodeHitCounts: {},
     flashbackJumpCounts: {},
   };
@@ -59,43 +59,47 @@ function createInitialContext(): ExecutionContext {
 const MAX_TERMINAL_OUTPUT_LENGTH = 500 * 1024;
 
 // 格式化日志为终端文本行
-function formatLogAsTerminalLine(log: ExecutionLog, hideSystemLogs: boolean): string {
+function formatLogAsTerminalLine(
+  log: ExecutionLog,
+  hideSystemLogs: boolean,
+): string {
   // 如果需要隐藏系统日志且当前日志是系统日志，返回空字符串
   if (hideSystemLogs && log.isSystem) {
-    return '';
+    return "";
   }
-  
+
   const d = new Date(log.timestamp);
-  const h = String(d.getHours()).padStart(2, '0');
-  const m = String(d.getMinutes()).padStart(2, '0');
-  const s = String(d.getSeconds()).padStart(2, '0');
-  const ms = String(d.getMilliseconds()).padStart(3, '0');
+  const h = String(d.getHours()).padStart(2, "0");
+  const m = String(d.getMinutes()).padStart(2, "0");
+  const s = String(d.getSeconds()).padStart(2, "0");
+  const ms = String(d.getMilliseconds()).padStart(3, "0");
   const time = `${h}:${m}:${s}.${ms}`;
-  
-  const levelIcon = log.level === 'error' ? '❌' : log.level === 'warn' ? '⚠️' : 'ℹ️';
+
+  const levelIcon =
+    log.level === "error" ? "❌" : log.level === "warn" ? "⚠️" : "ℹ️";
   return `[${time}] ${levelIcon} [${log.nodeName}] ${log.message}\n`;
 }
 
 export function createExecutionStore() {
-  return createStore<ExecutionStore>((set, get) => ({
+  return createStore<ExecutionStore>((set) => ({
     context: createInitialContext(),
     isRunning: false,
-    compileStatus: 'idle',
+    compileStatus: "idle",
     compileErrors: [],
     lastCompileHash: null,
-    terminalOutput: '',
+    terminalOutput: "",
     hideSystemLogs: false,
 
     setCompiling: () => {
       set({
-        compileStatus: 'compiling',
+        compileStatus: "compiling",
         compileErrors: [],
       });
     },
 
     setCompiled: (contentHash) => {
       set({
-        compileStatus: 'compiled',
+        compileStatus: "compiled",
         compileErrors: [],
         lastCompileHash: contentHash,
       });
@@ -103,7 +107,7 @@ export function createExecutionStore() {
 
     setCompileError: (errors) => {
       set({
-        compileStatus: 'error',
+        compileStatus: "error",
         compileErrors: errors,
       });
     },
@@ -113,7 +117,7 @@ export function createExecutionStore() {
         isRunning: true,
         context: {
           ...createInitialContext(),
-          status: 'running',
+          status: "running",
         },
       });
     },
@@ -123,7 +127,7 @@ export function createExecutionStore() {
         isRunning: false,
         context: {
           ...state.context,
-          status: 'idle',
+          status: "idle",
           currentNodeId: null,
         },
       }));
@@ -142,16 +146,16 @@ export function createExecutionStore() {
       set((state) => {
         // 1. 添加到结构化日志数组
         const newLogs = [...state.context.logs, log];
-        
+
         // 2. 追加到终端输出（根据过滤设置）
         const newLine = formatLogAsTerminalLine(log, state.hideSystemLogs);
         let newOutput = state.terminalOutput + newLine;
-        
+
         // 3. 限制长度，超过上限截断头部
         if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
           newOutput = newOutput.slice(-MAX_TERMINAL_OUTPUT_LENGTH);
         }
-        
+
         return {
           context: {
             ...state.context,
@@ -179,7 +183,7 @@ export function createExecutionStore() {
         isRunning: false,
         context: {
           ...state.context,
-          status: 'error',
+          status: "error",
           error,
         },
       }));
@@ -190,7 +194,7 @@ export function createExecutionStore() {
         isRunning: false,
         context: {
           ...state.context,
-          status: 'completed',
+          status: "completed",
           currentNodeId: null,
         },
       }));
@@ -234,10 +238,10 @@ export function createExecutionStore() {
       set({
         context: createInitialContext(),
         isRunning: false,
-        compileStatus: 'idle',
+        compileStatus: "idle",
         compileErrors: [],
         lastCompileHash: null,
-        terminalOutput: '',
+        terminalOutput: "",
       });
     },
 
@@ -247,25 +251,25 @@ export function createExecutionStore() {
           ...state.context,
           logs: [],
         },
-        terminalOutput: '',
+        terminalOutput: "",
       }));
     },
 
     toggleSystemLogs: () => {
       set((state) => {
         const newHideSystemLogs = !state.hideSystemLogs;
-        
+
         // 重新生成终端输出，应用新的过滤设置
-        let newOutput = '';
+        let newOutput = "";
         for (const log of state.context.logs) {
           newOutput += formatLogAsTerminalLine(log, newHideSystemLogs);
         }
-        
+
         // 限制长度
         if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
           newOutput = newOutput.slice(-MAX_TERMINAL_OUTPUT_LENGTH);
         }
-        
+
         return {
           hideSystemLogs: newHideSystemLogs,
           terminalOutput: newOutput,

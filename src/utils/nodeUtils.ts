@@ -74,6 +74,8 @@ export function getDefaultLabel(nodeType: NodeType): string {
       return '事件开始';
     case 'flashback':
       return '闪回';
+    case 'execute':
+      return '执行画布';
     case 'normal':
       return '普通节点';
     default:
@@ -107,6 +109,19 @@ export function createDefaultNodeData(nodeType: NodeType, label?: string): NodeD
         targetSource: { type: 'static', targetNodeId: '' },
         maxJumps: 10,
         maxTargetHits: 0,
+      };
+      break;
+
+    case 'execute':
+      // 执行画布节点，初始化空的执行配置
+      baseData.executeConfig = {
+        targetProjectId: '',
+        targetProjectName: '',
+        targetVersionId: '',
+        targetVersionNumber: 0,
+        compiledFilePath: '',
+        remoteThreadVars: [],
+        remoteThreadOutVars: [],
       };
       break;
 

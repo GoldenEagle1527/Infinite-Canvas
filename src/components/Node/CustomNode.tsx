@@ -28,6 +28,8 @@ function getTypeIcon(nodeType: NodeType): string {
       return '▶';
     case 'flashback':
       return '⚡';
+    case 'execute':
+      return '📦';
     case 'normal':
     default:
       return '✨';

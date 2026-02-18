@@ -74,6 +74,7 @@
 }
 
 .restoreBtn,
+.apiBtn,
 .deleteBtn {
   flex: 1;
   padding: 8px 12px;
@@ -96,6 +97,16 @@
 
 .restoreBtn:hover {
   opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+.apiBtn {
+  background-color: rgba(0, 122, 255, 0.1);
+  color: var(--accent-color);
+}
+
+.apiBtn:hover {
+  background-color: rgba(0, 122, 255, 0.2);
   transform: translateY(-1px);
 }
 

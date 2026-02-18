@@ -15,6 +15,7 @@ export type {
   NodeExecutionStatus,
   FlashbackConfig,
   FlashbackTargetSource,
+  ExecuteConfig,
   EdgeData,
   NodeData,
   FlowNode,

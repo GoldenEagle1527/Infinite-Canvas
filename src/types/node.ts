@@ -78,7 +78,8 @@ export interface GlobalVariable {
 export type NodeType =
   | 'event-start'        // 事件开始 - 执行入口
   | 'flashback'          // 闪回 - 跳回指定普通节点
-  | 'normal';            // 普通节点 - 自定义 JS 代码
+  | 'normal'             // 普通节点 - 自定义 JS 代码
+  | 'execute';           // 执行画布节点
 
 // 节点执行状态（用于可视化反馈）
 export type NodeExecutionStatus = 'idle' | 'running' | 'completed' | 'error' | 'skipped';
@@ -96,6 +97,34 @@ export interface FlashbackConfig {
   maxTargetHits: number;                // 目标节点最大被跳转到的次数，0 = 无限制，默认 0
 }
 
+// 执行画布节点配置
+export interface ExecuteConfig {
+  /** 目标项目 ID */
+  targetProjectId: string;
+  /** 目标项目名称 (用于显示) */
+  targetProjectName: string;
+  /** 选中的版本 ID */
+  targetVersionId: string;
+  /** 选中的版本号 (用于显示) */
+  targetVersionNumber: number;
+  /** 编译产物文件的绝对路径 */
+  compiledFilePath: string;
+  /** 从版本快照中读取的 threadVars 元数据 */
+  remoteThreadVars: Array<{
+    name: string;
+    type: VariableType;
+    defaultValue: string;
+    description?: string;
+  }>;
+  /** 从版本快照中读取的 threadOutVars 元数据 */
+  remoteThreadOutVars: Array<{
+    name: string;
+    type: VariableType;
+    defaultValue: string;
+    description?: string;
+  }>;
+}
+
 // 节点自定义数据
 export interface NodeData {
   label: string;
@@ -108,6 +137,7 @@ export interface NodeData {
   functionSignature?: FunctionSignature;
   // 类型特有配置
   flashbackConfig?: FlashbackConfig;
+  executeConfig?: ExecuteConfig;       // 执行画布配置（仅 execute 节点使用）
   // 线程变量池（仅 event-start 节点使用）
   threadVariables?: ThreadVariable[];
   // 线程输出变量池（仅 event-start 节点使用）

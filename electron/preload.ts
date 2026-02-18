@@ -40,9 +40,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readVersion: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:read', projectId, versionId),
   deleteVersion: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:delete', projectId, versionId),
   
+  // 执行节点 API
+  listProjectsWithVersions: () => ipcRenderer.invoke('versions:list-all-with-projects'),
+  listProjectsWithVersionsFast: () => ipcRenderer.invoke('versions:list-all-with-projects-fast'),
+  getVersionCompiledPath: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:get-compiled-path', projectId, versionId),
+  
   // 执行 API
   compileAndRun: (payload: any) => ipcRenderer.invoke('execution:compile-and-run', payload),
   compileOnly: (payload: any) => ipcRenderer.invoke('execution:compile-only', payload),
+  compileStandalone: (payload: any) => ipcRenderer.invoke('execution:compile-standalone', payload),
   stopExecution: () => ipcRenderer.invoke('execution:stop'),
   onExecutionMessage: (callback: (msg: any) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, msg: any) => callback(msg);
@@ -51,4 +57,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.removeListener('execution:message', handler);
     };
   },
+  
+  // 系统信息 API
+  getLocalIP: () => ipcRenderer.invoke('system:get-local-ip'),
 });

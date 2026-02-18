@@ -1,6 +1,8 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { app } from 'electron';
+import * as versionRepo from '../db/versionRepository';
+import { getDatabase } from '../db/database';
 
 // 类型定义（由于 electron 代码不能直接 import src/types，需要在此文件中重新定义或使用兼容方式）
 // 注意：在 tsconfig.electron.json 中，src/types 可能不在编译范围内
@@ -22,11 +24,28 @@ interface AppSettings {
   theme?: 'light' | 'dark' | 'system';
   autoSave?: boolean;
   autoSaveInterval?: number;
+  apiPort?: number;
+  apiEnabled?: boolean;
 }
 
 interface CreateProjectRequest {
   name: string;
   description: string;
+}
+
+/**
+ * 验证项目 ID 格式（只允许数字）
+ * 防止路径遍历攻击
+ */
+export function validateProjectId(projectId: string): boolean {
+  return /^\d+$/.test(projectId);
+}
+
+/**
+ * 验证版本 ID 格式
+ */
+export function validateVersionId(versionId: string): boolean {
+  return /^wf-\d+-v\d+$/.test(versionId);
 }
 
 /**
@@ -101,7 +120,7 @@ export async function listProjects(projectsDir: string): Promise<ProjectMetadata
   
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    if (!/^\d+$/.test(entry.name)) continue;
+    if (!validateProjectId(entry.name)) continue;
     
     const projectPath = path.join(projectsDir, entry.name);
     const metadataPath = path.join(projectPath, 'project.json');
@@ -177,6 +196,10 @@ export async function createProject(
  * 读取项目的 flow 文件
  */
 export async function readProjectFlow(projectsDir: string, projectId: string): Promise<string> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  
   const projectPath = path.join(projectsDir, projectId);
   const flowPath = path.join(projectPath, 'flow.icflow');
   return await fs.readFile(flowPath, 'utf-8');
@@ -190,6 +213,10 @@ export async function saveProjectFlow(
   projectId: string,
   flowData: string
 ): Promise<void> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  
   const projectPath = path.join(projectsDir, projectId);
   const flowPath = path.join(projectPath, 'flow.icflow');
   const metadataPath = path.join(projectPath, 'project.json');
@@ -210,6 +237,10 @@ export async function saveProjectFlow(
  * 删除项目
  */
 export async function deleteProject(projectsDir: string, projectId: string): Promise<void> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  
   const projectPath = path.join(projectsDir, projectId);
   await fs.rm(projectPath, { recursive: true, force: true });
 }
@@ -222,6 +253,10 @@ export async function updateProjectMetadata(
   projectId: string,
   updates: Partial<ProjectMetadata>
 ): Promise<void> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  
   const projectPath = path.join(projectsDir, projectId);
   const metadataPath = path.join(projectPath, 'project.json');
   
@@ -243,6 +278,10 @@ export async function updateProjectMetadata(
  * 读取项目的参数缓存文件
  */
 export async function readParamsCache(projectsDir: string, projectId: string): Promise<string | null> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  
   const projectPath = path.join(projectsDir, projectId);
   const cachePath = path.join(projectPath, 'params-cache.json');
   
@@ -262,10 +301,42 @@ export async function saveParamsCache(
   projectId: string,
   cacheData: string
 ): Promise<void> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  
   const projectPath = path.join(projectsDir, projectId);
   const cachePath = path.join(projectPath, 'params-cache.json');
   
   await fs.writeFile(cachePath, cacheData, 'utf-8');
+}
+
+/**
+ * 读取项目元数据（导出供其他模块使用）
+ */
+export async function readProjectMetadata(projectsDir: string, projectId: string): Promise<ProjectMetadata> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  
+  const projectPath = path.join(projectsDir, projectId);
+  const metadataPath = path.join(projectPath, 'project.json');
+  const content = await fs.readFile(metadataPath, 'utf-8');
+  return JSON.parse(content) as ProjectMetadata;
+}
+
+/**
+ * 同步读取项目元数据（用于事务中）
+ */
+function readProjectMetadataSync(projectsDir: string, projectId: string): ProjectMetadata {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  
+  const projectPath = path.join(projectsDir, projectId);
+  const metadataPath = path.join(projectPath, 'project.json');
+  const content = require('fs').readFileSync(metadataPath, 'utf-8');
+  return JSON.parse(content) as ProjectMetadata;
 }
 
 /**
@@ -305,69 +376,48 @@ function generateVersionId(projectId: string, versionNumber: number): string {
 }
 
 /**
- * 获取下一个版本号
+ * 获取下一个版本号（非并发安全，仅用于查询）
  */
 export async function getNextVersionNumber(
-  projectsDir: string,
+  _projectsDir: string,
   projectId: string
 ): Promise<number> {
-  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
-  
-  try {
-    const files = await fs.readdir(versionsPath);
-    const versionFiles = files.filter(f => f.startsWith(`wf-${projectId}-v`) && f.endsWith('.json'));
-    
-    if (versionFiles.length === 0) {
-      return 1;
-    }
-    
-    const versionNumbers = versionFiles.map(f => {
-      const match = f.match(/v(\d+)\.json$/);
-      return match ? parseInt(match[1], 10) : 0;
-    });
-    
-    return Math.max(...versionNumbers) + 1;
-  } catch {
-    return 1;
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
   }
+  
+  return versionRepo.getNextVersionNumber(projectId);
 }
 
 /**
- * 获取项目的版本列表
+ * 获取项目的版本列表（优化：仅返回元数据，不读取 snapshot）
  */
 export async function listVersions(
-  projectsDir: string,
+  _projectsDir: string,
   projectId: string
-): Promise<WorkflowVersion[]> {
-  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
-  
-  try {
-    const files = await fs.readdir(versionsPath);
-    const versionFiles = files.filter(f => f.startsWith(`wf-${projectId}-v`) && f.endsWith('.json'));
-    
-    const versions: WorkflowVersion[] = [];
-    
-    for (const file of versionFiles) {
-      try {
-        const filePath = path.join(versionsPath, file);
-        const content = await fs.readFile(filePath, 'utf-8');
-        const version = JSON.parse(content) as WorkflowVersion;
-        versions.push(version);
-      } catch (error) {
-        console.warn(`Failed to load version file: ${file}`, error);
-      }
-    }
-    
-    // 按发布时间降序排序
-    versions.sort((a, b) =>
-      new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-    );
-    
-    return versions;
-  } catch (error) {
-    console.error('Failed to list versions:', error);
-    return [];
+): Promise<Array<{
+  id: string;
+  projectId: string;
+  versionNumber: number;
+  description: string;
+  publishedAt: string;
+  hasCompiled: boolean;
+}>> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
   }
+  
+  const records = versionRepo.listVersionsByProject(projectId);
+  
+  // 只返回元数据，不读取 snapshot 文件
+  return records.map(record => ({
+    id: record.id,
+    projectId: record.project_id,
+    versionNumber: record.version_number,
+    description: record.description,
+    publishedAt: record.published_at,
+    hasCompiled: record.compiled_path !== null,
+  }));
 }
 
 /**
@@ -379,6 +429,10 @@ export async function saveVersion(
   description: string,
   snapshot: { nodes: any[]; edges: any[]; environmentVariables: any[] }
 ): Promise<WorkflowVersion> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  
   const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
   const versionNumber = await getNextVersionNumber(projectsDir, projectId);
   const versionId = generateVersionId(projectId, versionNumber);
@@ -407,6 +461,13 @@ export async function saveVersionCompiledCode(
   versionId: string,
   jsCode: string
 ): Promise<void> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  if (!validateVersionId(versionId)) {
+    throw new Error(`Invalid version ID: ${versionId}`);
+  }
+  
   const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
   const jsFilePath = path.join(versionsPath, `${versionId}.js`);
   
@@ -414,8 +475,39 @@ export async function saveVersionCompiledCode(
 }
 
 /**
- * 保存新版本并编译
+ * 提取线程变量元数据
+ */
+function extractThreadVariablesMeta(snapshot: { nodes: any[] }): {
+  threadVarsMeta: versionRepo.VariableMeta[];
+  threadOutVarsMeta: versionRepo.VariableMeta[];
+} {
+  const startNode = snapshot.nodes.find((n: any) => n.data?.nodeType === 'event-start');
+  
+  if (!startNode) {
+    return { threadVarsMeta: [], threadOutVarsMeta: [] };
+  }
+
+  const threadVarsMeta = (startNode.data.threadVariables || []).map((tv: any) => ({
+    name: tv.name,
+    type: tv.type,
+    defaultValue: tv.defaultValue,
+    description: tv.description,
+  }));
+
+  const threadOutVarsMeta = (startNode.data.threadOutVars || []).map((tv: any) => ({
+    name: tv.name,
+    type: tv.type,
+    defaultValue: tv.defaultValue,
+    description: tv.description,
+  }));
+
+  return { threadVarsMeta, threadOutVarsMeta };
+}
+
+/**
+ * 保存新版本并编译（带事务保护）
  * 将版本快照保存为JSON，同时编译画布并保存JS文件
+ * 使用事务确保文件和数据库的一致性
  */
 export async function saveVersionWithCompile(
   projectsDir: string,
@@ -424,27 +516,102 @@ export async function saveVersionWithCompile(
   snapshot: { nodes: any[]; edges: any[]; environmentVariables: any[] },
   jsCode: string
 ): Promise<WorkflowVersion> {
-  // 1. 保存版本元数据和快照
-  const version = await saveVersion(projectsDir, projectId, description, snapshot);
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
   
-  // 2. 保存编译后的JS代码
-  await saveVersionCompiledCode(projectsDir, projectId, version.id, jsCode);
+  const db = getDatabase();
   
-  return version;
+  // 准备文件路径
+  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
+  
+  // 使用原子性版本创建，获取版本号和ID
+  const projectMetadata = readProjectMetadataSync(projectsDir, projectId);
+  const { threadVarsMeta, threadOutVarsMeta } = extractThreadVariablesMeta(snapshot);
+  
+  // 先准备所有数据
+  const publishedAt = new Date().toISOString();
+  
+  // 使用原子性创建版本（在事务中获取版本号并插入数据库）
+  const createResult = versionRepo.createVersionAtomic({
+    projectId,
+    projectName: projectMetadata.name,
+    description,
+    publishedAt,
+    compiledPath: null, // 暂时为 null，稍后更新
+    snapshotPath: '', // 暂时为空，稍后更新
+    threadVarsMeta,
+    threadOutVarsMeta,
+  });
+  
+  if (!createResult.success || !createResult.data) {
+    throw new Error(createResult.error || 'Failed to create version');
+  }
+  
+  const { versionId, versionNumber } = createResult.data;
+  
+  const version: WorkflowVersion = {
+    id: versionId,
+    projectId,
+    versionNumber,
+    description,
+    publishedAt,
+    snapshot,
+  };
+  
+  const snapshotPath = path.join(versionsPath, `${versionId}.json`);
+  const compiledPath = path.join(versionsPath, `${versionId}.js`);
+  
+  try {
+    // 1. 写入文件
+    await fs.writeFile(snapshotPath, JSON.stringify(version, null, 2), 'utf-8');
+    await fs.writeFile(compiledPath, jsCode, 'utf-8');
+    
+    // 2. 更新数据库中的路径
+    db.prepare(`
+      UPDATE versions
+      SET compiled_path = ?, snapshot_path = ?
+      WHERE id = ?
+    `).run(compiledPath, snapshotPath, versionId);
+    
+    return version;
+  } catch (error) {
+    // 清理已写入的文件
+    try {
+      await fs.unlink(snapshotPath).catch(() => {});
+      await fs.unlink(compiledPath).catch(() => {});
+    } catch (cleanupError) {
+      console.error('Failed to cleanup files after error:', cleanupError);
+    }
+    
+    // 清理数据库记录
+    versionRepo.deleteVersion(versionId);
+    
+    throw error;
+  }
 }
 
 /**
- * 读取指定版本
+ * 读取指定版本（包含完整 snapshot）
  */
 export async function readVersion(
-  projectsDir: string,
+  _projectsDir: string,
   projectId: string,
   versionId: string
 ): Promise<WorkflowVersion> {
-  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
-  const versionFilePath = path.join(versionsPath, `${versionId}.json`);
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  if (!validateVersionId(versionId)) {
+    throw new Error(`Invalid version ID: ${versionId}`);
+  }
   
-  const content = await fs.readFile(versionFilePath, 'utf-8');
+  const record = versionRepo.getVersion(versionId);
+  if (!record) {
+    throw new Error(`Version not found: ${versionId}`);
+  }
+  
+  const content = await fs.readFile(record.snapshot_path, 'utf-8');
   return JSON.parse(content) as WorkflowVersion;
 }
 
@@ -456,8 +623,111 @@ export async function deleteVersion(
   projectId: string,
   versionId: string
 ): Promise<void> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  if (!validateVersionId(versionId)) {
+    throw new Error(`Invalid version ID: ${versionId}`);
+  }
+  
   const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
   const versionFilePath = path.join(versionsPath, `${versionId}.json`);
+  const jsFilePath = path.join(versionsPath, `${versionId}.js`);
   
+  // 删除文件
   await fs.unlink(versionFilePath);
+  
+  // 尝试删除 JS 文件（可能不存在）
+  try {
+    await fs.unlink(jsFilePath);
+  } catch {
+    // 忽略错误
+  }
+  
+  // 从数据库删除
+  versionRepo.deleteVersion(versionId);
+}
+
+/**
+ * 列出所有发布过版本的项目及其版本列表（优化：并行读取项目元数据）
+ * 用于执行节点的跨项目画布选择
+ */
+export async function listProjectsWithVersions(
+  projectsDir: string
+): Promise<Array<{ project: ProjectMetadata; versions: WorkflowVersion[] }>> {
+  const dbResult = versionRepo.listAllProjectsWithVersions();
+  
+  // 批量读取所有项目元数据（并行）
+  const projectIds = dbResult.map(item => item.project.id);
+  const projectMetaMap = new Map<string, ProjectMetadata>();
+  
+  await Promise.all(
+    projectIds.map(async (projectId) => {
+      try {
+        const meta = await readProjectMetadata(projectsDir, projectId);
+        projectMetaMap.set(projectId, meta);
+      } catch (error) {
+        console.warn(`Failed to read metadata for project ${projectId}:`, error);
+      }
+    })
+  );
+  
+  // 转换为前端需要的格式
+  const result: Array<{ project: ProjectMetadata; versions: WorkflowVersion[] }> = [];
+  
+  for (const item of dbResult) {
+    const projectMeta = projectMetaMap.get(item.project.id);
+    if (!projectMeta) continue; // 跳过读取失败的项目
+    
+    // 构造 WorkflowVersion 格式（不包含 snapshot，执行节点不需要）
+    const versions: WorkflowVersion[] = item.versions.map(v => ({
+      id: v.id,
+      projectId: item.project.id,
+      versionNumber: v.versionNumber,
+      description: v.description,
+      publishedAt: v.publishedAt,
+      snapshot: {
+        nodes: [],  // 执行节点配置时不需要完整 snapshot
+        edges: [],
+        environmentVariables: [],
+      },
+    }));
+    
+    result.push({
+      project: projectMeta,
+      versions,
+    });
+  }
+  
+  return result;
+}
+
+/**
+ * 获取指定版本的编译产物(.js)绝对路径
+ * 如果编译产物不存在则返回 null
+ */
+export async function getVersionCompiledPath(
+  _projectsDir: string,
+  projectId: string,
+  versionId: string
+): Promise<string | null> {
+  if (!validateProjectId(projectId)) {
+    throw new Error(`Invalid project ID: ${projectId}`);
+  }
+  if (!validateVersionId(versionId)) {
+    throw new Error(`Invalid version ID: ${versionId}`);
+  }
+  
+  const compiledPath = versionRepo.getCompiledPath(versionId);
+  if (!compiledPath) {
+    return null;
+  }
+  
+  // 验证文件是否存在
+  try {
+    await fs.access(compiledPath);
+    return compiledPath;
+  } catch {
+    return null;
+  }
 }

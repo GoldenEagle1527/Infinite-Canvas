@@ -222,6 +222,10 @@
   border-top: 3px solid var(--node-flashback);
 }
 
+.react-flow__node[data-node-type='execute'] {
+  border-top: 3px solid #7c3aed;
+}
+
 .react-flow__node[data-node-type='normal'] {
   border-top: 3px solid var(--node-normal);
 }

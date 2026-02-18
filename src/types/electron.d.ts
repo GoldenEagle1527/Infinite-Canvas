@@ -48,6 +48,47 @@ export interface ElectronAPI {
   readVersion?: (projectId: string, versionId: string) => Promise<WorkflowVersion>;
   deleteVersion?: (projectId: string, versionId: string) => Promise<boolean>;
 
+  // 执行节点 API
+  listProjectsWithVersions?: () => Promise<Array<{
+    project: { id: string; name: string; description: string; path: string };
+    versions: Array<{
+      id: string;
+      projectId: string;
+      versionNumber: number;
+      description: string;
+      publishedAt: string;
+      snapshot: {
+        nodes: any[];
+        edges: any[];
+        environmentVariables: any[];
+      };
+    }>;
+  }>>;
+  listProjectsWithVersionsFast?: () => Promise<Array<{
+    project: { id: string; name: string; description: string; path: string };
+    versions: Array<{
+      id: string;
+      projectId: string;
+      versionNumber: number;
+      description: string;
+      publishedAt: string;
+      compiledPath: string | null;
+      threadVarsMeta: Array<{
+        name: string;
+        type: string;
+        defaultValue: string;
+        description?: string;
+      }>;
+      threadOutVarsMeta: Array<{
+        name: string;
+        type: string;
+        defaultValue: string;
+        description?: string;
+      }>;
+    }>;
+  }>>;
+  getVersionCompiledPath?: (projectId: string, versionId: string) => Promise<string | null>;
+
   // 执行 API
   compileAndRun: (payload: {
     threads: Array<{
@@ -74,8 +115,25 @@ export interface ElectronAPI {
     errors?: Array<{ nodeId: string; nodeName: string; message: string; line?: number; column?: number }>;
     contentHash?: string;
   }>;
+  compileStandalone: (payload: {
+    startNodeId: string;
+    nodes: any[];
+    edges: any[];
+    envVars: Record<string, any>;
+    threadVars: Record<string, any>;
+    threadOutVars: Record<string, any>;
+    projectPath: string;
+  }) => Promise<{
+    success: boolean;
+    filePath?: string;
+    errors?: Array<{ nodeId: string; nodeName: string; message: string; line?: number; column?: number }>;
+    contentHash?: string;
+  }>;
   stopExecution: () => Promise<{ success: boolean }>;
   onExecutionMessage: (callback: (msg: any) => void) => () => void;
+
+  // 系统信息 API
+  getLocalIP?: () => Promise<string>;
 }
 
 declare global {

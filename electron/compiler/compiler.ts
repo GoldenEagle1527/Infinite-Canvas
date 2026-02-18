@@ -9,6 +9,10 @@ import type {
 } from "./types";
 import { transformNodeCode, sanitizeNodeId } from "./codeTransformer";
 import { CompileCache, computeContentHash } from "./compileCache";
+import {
+  generateStandaloneRuntime,
+  generateAutoExecuteFooter,
+} from "./standaloneRuntime";
 
 // ─── 编译器版本 ────────────────────────────────────────────────────────────────
 
@@ -311,18 +315,20 @@ function generateNodeBlock(
         lines.push(
           `${innerPad}await __nodeStart__("${node.id}", "${escapedLabel}");`,
         );
+        lines.push(`${innerPad}try {`);
+        const innerPad2 = "  ".repeat(indent + 1);
         lines.push(
-          `${innerPad}const ${resultVar} = await node_${sanitizedId}();`,
+          `${innerPad2}const ${resultVar} = await node_${sanitizedId}();`,
         );
         lines.push(
-          `${innerPad}if (${resultVar} != null && typeof ${resultVar} === "object") {`,
+          `${innerPad2}if (${resultVar} != null && typeof ${resultVar} === "object") {`,
         );
         lines.push(
-          `${innerPad}  Object.assign(node_${sanitizedId}_map, ${resultVar});`,
+          `${innerPad2}  Object.assign(node_${sanitizedId}_map, ${resultVar});`,
         );
-        lines.push(`${innerPad}}`);
+        lines.push(`${innerPad2}}`);
         lines.push(
-          `${innerPad}__nodeOutput__("${node.id}", node_${sanitizedId}_map);`,
+          `${innerPad2}__nodeOutput__("${node.id}", node_${sanitizedId}_map);`,
         );
 
         // 生成端口路由或默认下游（在 while 内部）
@@ -338,9 +344,19 @@ function generateNodeBlock(
           reachableIds,
           flashbackTargetMap,
           processedNodes,
-          indent,
+          indent + 1,
         );
         lines.push(...innerSubLines);
+        lines.push(`${innerPad}} catch (__err_${sanitizedId}__) {`);
+        lines.push(`${innerPad2}__nodeError__("${node.id}");`);
+        lines.push(`${innerPad2}const __errMsg_${sanitizedId}__ = __err_${sanitizedId}__ instanceof Error ? __err_${sanitizedId}__.message : String(__err_${sanitizedId}__);`);
+        lines.push(`${innerPad2}const __errStack_${sanitizedId}__ = __err_${sanitizedId}__ instanceof Error && __err_${sanitizedId}__.stack ? __err_${sanitizedId}__.stack : '';`);
+        lines.push(`${innerPad2}__log__("${node.id}", "${escapedLabel}", "error", "❌ 节点执行错误: " + __errMsg_${sanitizedId}__);`);
+        lines.push(`${innerPad2}if (__errStack_${sanitizedId}__) {`);
+        lines.push(`${innerPad2}  __log__("${node.id}", "${escapedLabel}", "error", "堆栈追踪:\\n" + __errStack_${sanitizedId}__);`);
+        lines.push(`${innerPad2}}`);
+        lines.push(`${innerPad2}throw __err_${sanitizedId}__;`);
+        lines.push(`${innerPad}}`);
 
         indent--;
         lines.push(`${pad}}`);
@@ -378,16 +394,18 @@ function generateNodeBlock(
         lines.push(
           `${pad}await __nodeStart__("${node.id}", "${escapedLabel}");`,
         );
-        lines.push(`${pad}const ${resultVar} = await node_${sanitizedId}();`);
+        lines.push(`${pad}try {`);
+        const innerPad2 = "  ".repeat(indent + 1);
+        lines.push(`${innerPad2}const ${resultVar} = await node_${sanitizedId}();`);
         lines.push(
-          `${pad}if (${resultVar} != null && typeof ${resultVar} === "object") {`,
+          `${innerPad2}if (${resultVar} != null && typeof ${resultVar} === "object") {`,
         );
         lines.push(
-          `${pad}  Object.assign(node_${sanitizedId}_map, ${resultVar});`,
+          `${innerPad2}  Object.assign(node_${sanitizedId}_map, ${resultVar});`,
         );
-        lines.push(`${pad}}`);
+        lines.push(`${innerPad2}}`);
         lines.push(
-          `${pad}__nodeOutput__("${node.id}", node_${sanitizedId}_map);`,
+          `${innerPad2}__nodeOutput__("${node.id}", node_${sanitizedId}_map);`,
         );
 
         const subLines = generateNormalNodeDownstream(
@@ -402,9 +420,19 @@ function generateNodeBlock(
           reachableIds,
           flashbackTargetMap,
           processedNodes,
-          indent,
+          indent + 1,
         );
         lines.push(...subLines);
+        lines.push(`${pad}} catch (__err_${sanitizedId}__) {`);
+        lines.push(`${innerPad2}__nodeError__("${node.id}");`);
+        lines.push(`${innerPad2}const __errMsg_${sanitizedId}__ = __err_${sanitizedId}__ instanceof Error ? __err_${sanitizedId}__.message : String(__err_${sanitizedId}__);`);
+        lines.push(`${innerPad2}const __errStack_${sanitizedId}__ = __err_${sanitizedId}__ instanceof Error && __err_${sanitizedId}__.stack ? __err_${sanitizedId}__.stack : '';`);
+        lines.push(`${innerPad2}__log__("${node.id}", "${escapedLabel}", "error", "❌ 节点执行错误: " + __errMsg_${sanitizedId}__);`);
+        lines.push(`${innerPad2}if (__errStack_${sanitizedId}__) {`);
+        lines.push(`${innerPad2}  __log__("${node.id}", "${escapedLabel}", "error", "堆栈追踪:\\n" + __errStack_${sanitizedId}__);`);
+        lines.push(`${innerPad2}}`);
+        lines.push(`${innerPad2}throw __err_${sanitizedId}__;`);
+        lines.push(`${pad}}`);
         lines.push("");
       }
       break;
@@ -475,6 +503,127 @@ function generateNodeBlock(
       // 注意：闪回节点的下游节点不在这里生成
       // 而是在闪回目标节点的 while 循环后生成（见 normal case 的闪回目标处理）
 
+      break;
+    }
+
+    case "execute": {
+      const execCfg = node.data.executeConfig;
+      if (!execCfg || !execCfg.compiledFilePath) {
+        lines.push(`${pad}// ── [执行节点 ${node.id} 缺少配置，跳过] ──`);
+        break;
+      }
+
+      lines.push(`${pad}// ── 执行画布节点: ${node.data.label} (${node.id}) ──`);
+      lines.push(`${pad}__checkStopped__();`);
+      lines.push(`${pad}await __nodeStart__("${node.id}", "${escapedLabel}");`);
+      lines.push(`${pad}__updateConsoleContext__("${node.id}", "${escapedLabel}");`);
+      lines.push(`${pad}try {`);
+      
+      const innerPad = pad + "  ";
+      
+      // 构建输入变量映射
+      lines.push(`${innerPad}// 构建输入变量`);
+      lines.push(`${innerPad}const __exec_input_${sanitizedId}__ = {`);
+      lines.push(`${innerPad}  env: {},`);
+      lines.push(`${innerPad}  threadVars: {`);
+      
+      // 遍历 inputVars 生成映射
+      const inputVars = node.data.inputVars || [];
+      for (let i = 0; i < inputVars.length; i++) {
+        const iv = inputVars[i];
+        const varName = iv.name.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        let valueExpr = "undefined";
+        
+        switch (iv.source.type) {
+          case "upstream": {
+            const upstreamSanitized = safeVarName(iv.source.nodeId);
+            const upstreamVar = iv.source.variableName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+            valueExpr = `node_${upstreamSanitized}_map["${upstreamVar}"]`;
+            break;
+          }
+          case "env": {
+            const envVar = iv.source.variableName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+            valueExpr = `env["${envVar}"]`;
+            break;
+          }
+          case "manual": {
+            const rawValue = iv.source.value;
+            try {
+              JSON.parse(rawValue);
+              const escapedValue = rawValue.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+              valueExpr = `JSON.parse('${escapedValue}')`;
+            } catch {
+              const escapedValue = rawValue.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
+              valueExpr = `\`${escapedValue}\``;
+            }
+            break;
+          }
+        }
+        
+        const comma = i < inputVars.length - 1 ? "," : "";
+        lines.push(`${innerPad}    "${varName}": ${valueExpr}${comma}`);
+      }
+      
+      lines.push(`${innerPad}  },`);
+      lines.push(`${innerPad}  threadOutVars: {}`);
+      lines.push(`${innerPad}};`);
+      lines.push("");
+      
+      // require 编译产物并执行
+      const escapedPath = execCfg.compiledFilePath.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      lines.push(`${innerPad}// require 编译产物并执行`);
+      lines.push(`${innerPad}const __exec_module_${sanitizedId}__ = require("${escapedPath}");`);
+      lines.push(`${innerPad}const __exec_result_${sanitizedId}__ = await __exec_module_${sanitizedId}__.run(__exec_input_${sanitizedId}__);`);
+      lines.push("");
+      
+      // 提取输出变量 (从 outVars，不是 threadOutVars)
+      lines.push(`${innerPad}// 提取输出变量并映射到节点输出`);
+      lines.push(`${innerPad}const __r_${sanitizedId}__ = __exec_result_${sanitizedId}__.outVars || {};`);
+      
+      // 将子画布的输出变量映射到当前节点的输出变量
+      const outputVars = node.data.outputVars || [];
+      for (const ov of outputVars) {
+        const ovName = ov.name.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        lines.push(`${innerPad}if ("${ovName}" in __r_${sanitizedId}__) {`);
+        lines.push(`${innerPad}  node_${sanitizedId}_map["${ovName}"] = __r_${sanitizedId}__["${ovName}"];`);
+        lines.push(`${innerPad}}`);
+      }
+      
+      lines.push(`${innerPad}__nodeOutput__("${node.id}", node_${sanitizedId}_map);`);
+      lines.push(`${innerPad}__nodeComplete__("${node.id}");`);
+      
+      lines.push(`${pad}} catch (err) {`);
+      lines.push(`${innerPad}__nodeError__("${node.id}");`);
+      lines.push(`${innerPad}const errMsg = err && err.message ? err.message : String(err);`);
+      lines.push(`${innerPad}const errStack = err && err.stack ? err.stack : '';`);
+      lines.push(`${innerPad}__log__("${node.id}", "${escapedLabel}", "error", "执行画布失败: " + errMsg, true);`);
+      lines.push(`${innerPad}if (errStack) {`);
+      lines.push(`${innerPad}  __log__("${node.id}", "${escapedLabel}", "error", "堆栈追踪: " + errStack, true);`);
+      lines.push(`${innerPad}}`);
+      lines.push(`${innerPad}throw err;`);
+      lines.push(`${pad}}`);
+      lines.push("");
+
+      // 生成下游节点
+      const downstream = getDownstreamNodeIds(node.id, edges).filter((id) =>
+        reachableIds.has(id),
+      );
+      for (const nextId of downstream) {
+        const nextNode = sortedNodes.find((n) => n.id === nextId);
+        if (nextNode) {
+          const subLines = generateNodeBlock(
+            nextNode,
+            sortedNodes,
+            edges,
+            reachableIds,
+            flashbackTargetMap,
+            processedNodes,
+            indent,
+          );
+          lines.push(...subLines);
+        }
+      }
+      
       break;
     }
   }
@@ -658,8 +807,29 @@ function generateMainFunction(
 
 // ─── 文件头部注释 ──────────────────────────────────────────────────────────────
 
-function generateFileHeader(startNodeLabel: string): string {
+function generateFileHeader(startNodeLabel: string, standalone: boolean = false): string {
   const now = new Date().toISOString();
+  
+  if (standalone) {
+    // Standalone 模式的文件头
+    return [
+      `/**`,
+      ` * 自动生成的独立执行代码 (Standalone Mode)`,
+      ` * 起始节点: ${startNodeLabel}`,
+      ` * 编译时间: ${now}`,
+      ` * 编译器版本: ${COMPILER_VERSION}`,
+      ` *`,
+      ` * 此文件可直接通过 Node.js 执行：`,
+      ` *   node compiled.js`,
+      ` *   node compiled.js --config vars.json`,
+      ` *`,
+      ` * 运行时 API 已内联，无需 runner.ts 或 vm context`,
+      ` */`,
+      ``,
+    ].join("\n");
+  }
+  
+  // VM 模式的文件头（保持原逻辑）
   return [
     `/**`,
     ` * 自动生成的执行代码`,
@@ -726,7 +896,10 @@ export function compile(input: CompileInput): CompileResult {
     startNodeId,
     nodes,
     edges,
-    envVars: _envVars,
+    envVars,
+    threadVars,
+    threadOutVars,
+    standalone = false,
   } = input;
 
   const allErrors: CompileError[] = [];
@@ -754,16 +927,19 @@ export function compile(input: CompileInput): CompileResult {
   }
 
   // ── 步骤 2：计算内容哈希 + 缓存命中检查 ──────────────────────────────────
+  // Standalone 模式跳过缓存（因为内联了变量值，不同变量会产生不同代码）
   const contentHash = computeContentHash(reachableNodes, reachableEdges);
-  const cached = globalCache.get(startNodeId, contentHash);
-  if (cached) {
-    console.log(`[Compiler] 缓存命中，跳过编译 (startNodeId: ${startNodeId})`);
-    return {
-      success: true,
-      jsCode: cached.jsCode,
-      contentHash: cached.contentHash,
-      fromCache: true,
-    };
+  if (!standalone) {
+    const cached = globalCache.get(startNodeId, contentHash);
+    if (cached) {
+      console.log(`[Compiler] 缓存命中，跳过编译 (startNodeId: ${startNodeId})`);
+      return {
+        success: true,
+        jsCode: cached.jsCode,
+        contentHash: cached.contentHash,
+        fromCache: true,
+      };
+    }
   }
 
   // ── 步骤 3：拓扑排序 ──────────────────────────────────────────────────────
@@ -804,21 +980,65 @@ export function compile(input: CompileInput): CompileResult {
   );
 
   // ── 步骤 7：组装完整 JS 代码 ──────────────────────────────────────────────
-  const fileHeader = generateFileHeader(startNodeLabel);
-  const mapDeclarations = generateMapDeclarations(sortedNodes);
+  let jsCode: string;
+  
+  if (standalone) {
+    // Standalone 模式：内联运行时 + 自执行尾部
+    const standaloneRuntime = generateStandaloneRuntime(
+      envVars || {},
+      threadVars || {},
+      threadOutVars || {},
+    );
+    const fileHeader = generateFileHeader(startNodeLabel, true);
+    const mapDeclarations = generateMapDeclarations(sortedNodes);
+    const autoExecuteFooter = generateAutoExecuteFooter();
 
-  const jsCode = [
-    fileHeader,
-    mapDeclarations,
-    "// ─── 节点函数定义 ──────────────────────────────────────────────────",
-    "",
-    ...nodeFunctionCodes,
-    mainFunction,
-  ].join("\n");
+    jsCode = [
+      standaloneRuntime,
+      fileHeader,
+      "// ═══ 编译产物 ═════════════════════════════════════════════════════",
+      "",
+      mapDeclarations,
+      "// ─── 节点函数定义 ──────────────────────────────────────────────────",
+      "",
+      ...nodeFunctionCodes,
+      mainFunction,
+      autoExecuteFooter,
+    ].join("\n");
+  } else {
+    // VM 模式：保持原逻辑
+    const fileHeader = generateFileHeader(startNodeLabel, false);
+    const mapDeclarations = generateMapDeclarations(sortedNodes);
+
+    jsCode = [
+      fileHeader,
+      mapDeclarations,
+      "// ─── 节点函数定义 ──────────────────────────────────────────────────",
+      "",
+      ...nodeFunctionCodes,
+      mainFunction,
+    ].join("\n");
+  }
 
   // ── 步骤 8：语法检查 ──────────────────────────────────────────────────────
   try {
-    new vm.Script(jsCode, { filename: "compiled-flow.js" });
+    if (standalone) {
+      // Standalone 模式：移除 shebang 后再检查语法
+      // shebang 行在实际运行时会被 Node.js 忽略，但在语法检查时需要移除
+      let codeToCheck = jsCode;
+      if (jsCode.startsWith('#!')) {
+        // 移除第一行 shebang
+        const firstLineEnd = jsCode.indexOf('\n');
+        if (firstLineEnd !== -1) {
+          codeToCheck = jsCode.substring(firstLineEnd + 1);
+        }
+      }
+      // 使用 vm.Script 检查（比 Function 构造器更准确）
+      new vm.Script(codeToCheck, { filename: "compiled-standalone.js" });
+    } else {
+      // VM 模式：使用 vm.Script 检查
+      new vm.Script(jsCode, { filename: "compiled-flow.js" });
+    }
   } catch (syntaxError) {
     const errMsg =
       syntaxError instanceof Error ? syntaxError.message : String(syntaxError);
@@ -843,13 +1063,15 @@ export function compile(input: CompileInput): CompileResult {
     };
   }
 
-  // ── 步骤 10：写入缓存 ─────────────────────────────────────────────────────
-  const cacheEntry: CacheEntry = {
-    contentHash,
-    jsCode,
-    compiledAt: Date.now(),
-  };
-  globalCache.set(startNodeId, cacheEntry);
+  // ── 步骤 10：写入缓存（仅 VM 模式） ───────────────────────────────────────
+  if (!standalone) {
+    const cacheEntry: CacheEntry = {
+      contentHash,
+      jsCode,
+      compiledAt: Date.now(),
+    };
+    globalCache.set(startNodeId, cacheEntry);
+  }
 
   return {
     success: true,

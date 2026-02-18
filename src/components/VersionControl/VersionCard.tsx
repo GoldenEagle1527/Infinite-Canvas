@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import type { WorkflowVersion } from '@/types';
+import ApiInfoModal from './ApiInfoModal';
 import styles from './VersionCard.module.css';
 
 interface Props {
-  version: WorkflowVersion;
-  onRestore: (version: WorkflowVersion) => void;
+  version: WorkflowVersion & { snapshot?: any };
+  apiPort: number;
+  onRestore: (version: WorkflowVersion & { snapshot?: any }) => void;
   onDelete: (versionId: string) => void;
 }
 
-export default function VersionCard({ version, onRestore, onDelete }: Props) {
+export default function VersionCard({ version, apiPort, onRestore, onDelete }: Props) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showApiInfo, setShowApiInfo] = useState(false);
 
   const handleCopyId = () => {
     navigator.clipboard.writeText(version.id);
@@ -64,6 +67,13 @@ export default function VersionCard({ version, onRestore, onDelete }: Props) {
           ↺ 还原
         </button>
         <button
+          className={styles.apiBtn}
+          onClick={() => setShowApiInfo(true)}
+          title="查看 API 调用说明"
+        >
+          📡 API
+        </button>
+        <button
           className={`${styles.deleteBtn} ${showDeleteConfirm ? styles.confirmDelete : ''}`}
           onClick={handleDelete}
           title={showDeleteConfirm ? '再次点击确认删除' : '删除此版本'}
@@ -71,6 +81,14 @@ export default function VersionCard({ version, onRestore, onDelete }: Props) {
           {showDeleteConfirm ? '确认删除？' : '✕ 删除'}
         </button>
       </div>
+
+      {showApiInfo && (
+        <ApiInfoModal
+          version={version}
+          apiPort={apiPort}
+          onClose={() => setShowApiInfo(false)}
+        />
+      )}
     </div>
   );
 }

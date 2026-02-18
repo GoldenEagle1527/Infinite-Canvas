@@ -33,14 +33,36 @@ export interface InlineFlashbackConfig {
   maxTargetHits: number;
 }
 
+// 执行画布节点配置
+export interface InlineExecuteConfig {
+  targetProjectId: string;
+  targetProjectName: string;
+  targetVersionId: string;
+  targetVersionNumber: number;
+  compiledFilePath: string;
+  remoteThreadVars: Array<{
+    name: string;
+    type: string;
+    defaultValue: string;
+    description?: string;
+  }>;
+  remoteThreadOutVars: Array<{
+    name: string;
+    type: string;
+    defaultValue: string;
+    description?: string;
+  }>;
+}
+
 export interface InlineNodeData {
   label: string;
   inputVars: InlineInputVariable[];
   outputVars: InlineOutputVariable[];
   code: string;
-  nodeType: 'event-start' | 'flashback' | 'normal';
+  nodeType: 'event-start' | 'flashback' | 'normal' | 'execute';
   executionStatus: string;
   flashbackConfig?: InlineFlashbackConfig;
+  executeConfig?: InlineExecuteConfig;
 }
 
 export interface InlineFlowNode {
@@ -66,6 +88,7 @@ export interface CompileInput {
   envVars: Record<string, any>;
   threadVars: Record<string, any>;
   threadOutVars: Record<string, any>;
+  standalone?: boolean; // 是否生成独立可执行的 JS 文件（可直接用 node 运行）
 }
 
 // 编译结果

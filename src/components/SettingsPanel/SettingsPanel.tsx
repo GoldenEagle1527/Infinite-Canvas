@@ -5,6 +5,7 @@ import InputVarsSection from './InputVarsSection';
 import OutputVarsSection from './OutputVarsSection';
 import CodeEditorSection from './CodeEditorSection';
 import FlashbackSection from './FlashbackSection';
+import ExecuteConfigSection from './ExecuteConfigSection';
 import ThreadVariablesSection from './ThreadVariablesSection';
 import ThreadOutVarsSection from './ThreadOutVarsSection';
 import styles from './SettingsPanel.module.css';
@@ -16,6 +17,8 @@ function getNodeTypeLabel(nodeType: NodeType): string {
       return '事件开始';
     case 'flashback':
       return '闪回';
+    case 'execute':
+      return '执行画布';
     case 'normal':
       return '普通节点';
     default:
@@ -66,6 +69,16 @@ export default function SettingsPanel() {
               <>
                 <ThreadVariablesSection nodeId={selectedNode.id} />
                 <ThreadOutVarsSection nodeId={selectedNode.id} />
+              </>
+            ) : selectedNode.data.nodeType === 'execute' ? (
+              /* execute 节点：执行配置 → 输入变量映射 → 输出变量展示 */
+              <>
+                <ExecuteConfigSection
+                  nodeId={selectedNode.id}
+                  config={selectedNode.data.executeConfig}
+                />
+                <InputVarsSection nodeId={selectedNode.id} />
+                <OutputVarsSection nodeId={selectedNode.id} />
               </>
             ) : (
               /* normal 节点：输入变量 → 代码 → 输出变量 */
