@@ -143,27 +143,31 @@ export function createExecutionStore() {
     },
 
     addLog: (log) => {
-      set((state) => {
-        // 1. 添加到结构化日志数组
-        const newLogs = [...state.context.logs, log];
+      set(
+        (state) => {
+          // 1. 添加到结构化日志数组
+          const newLogs = [...state.context.logs, log];
 
-        // 2. 追加到终端输出（根据过滤设置）
-        const newLine = formatLogAsTerminalLine(log, state.hideSystemLogs);
-        let newOutput = state.terminalOutput + newLine;
+          // 2. 追加到终端输出（根据过滤设置）
+          const newLine = formatLogAsTerminalLine(log, state.hideSystemLogs);
+          let newOutput = state.terminalOutput + newLine;
 
-        // 3. 限制长度，超过上限截断头部
-        if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
-          newOutput = newOutput.slice(-MAX_TERMINAL_OUTPUT_LENGTH);
-        }
+          // 3. 限制长度，超过上限截断头部
+          if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
+            newOutput = newOutput.slice(-MAX_TERMINAL_OUTPUT_LENGTH);
+          }
 
-        return {
-          context: {
-            ...state.context,
-            logs: newLogs,
-          },
-          terminalOutput: newOutput,
-        };
-      });
+          return {
+            context: {
+              ...state.context,
+              logs: newLogs,
+            },
+            terminalOutput: newOutput,
+          };
+        },
+        // 使用 replace: true 强制立即通知所有订阅者，避免批处理延迟
+        true
+      );
     },
 
     setNodeOutput: (nodeId, outputs) => {

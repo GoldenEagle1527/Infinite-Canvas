@@ -48,3 +48,6 @@ out/
 
 # Yarn Integrity file
 .yarn-integrity
+
+# API execution logs
+.api-logs/

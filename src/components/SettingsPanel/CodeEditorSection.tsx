@@ -3,7 +3,7 @@ import Editor, { type Monaco } from '@monaco-editor/react';
 import type * as monacoEditor from 'monaco-editor';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useProjectFlowStore, useProjectStores } from '@/store/ProjectStoreContext';
-import { parseMainFunction, generateMainFunctionTemplate, generatePortRoutingTemplate, parseReturnKeys } from '@/utils/functionParser';
+import { parseMainFunction, generateMainFunctionTemplate, generatePortRoutingTemplate, generateSleepTemplate, parseReturnKeys } from '@/utils/functionParser';
 import type { VariableType, GlobalVariable, ThreadVariable, ThreadOutVariable } from '@/types';
 import { PORT_ENUM } from '@/utils/nodeUtils';
 import styles from './SettingsPanel.module.css';
@@ -246,17 +246,22 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     [],
   );
   
-  const handleInsertTemplate = useCallback((templateType: 'basic' | 'port-routing') => {
-    const template = templateType === 'port-routing'
-      ? generatePortRoutingTemplate()
-      : generateMainFunctionTemplate();
+  const handleInsertTemplate = useCallback((templateType: 'basic' | 'port-routing' | 'sleep') => {
+    let template: string;
+    if (templateType === 'port-routing') {
+      template = generatePortRoutingTemplate();
+    } else if (templateType === 'sleep') {
+      template = generateSleepTemplate();
+    } else {
+      template = generateMainFunctionTemplate();
+    }
     updateNodeData(nodeId, { code: template });
   }, [nodeId, updateNodeData]);
 
   const handleTemplateChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
-    if (value === 'basic' || value === 'port-routing') {
-      handleInsertTemplate(value);
+    if (value === 'basic' || value === 'port-routing' || value === 'sleep') {
+      handleInsertTemplate(value as 'basic' | 'port-routing' | 'sleep');
     }
     e.target.value = '';
   }, [handleInsertTemplate]);
@@ -482,6 +487,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
             <option value="" disabled>插入代码模板...</option>
             <option value="basic">插入基础模板</option>
             <option value="port-routing">插入路由模板</option>
+            <option value="sleep">插入睡眠模板</option>
           </select>
         </div>
       )}

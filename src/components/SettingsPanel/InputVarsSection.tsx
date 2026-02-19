@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import type { InputVariable, InputVariableSource, VariableType } from '@/types';
 import styles from './SettingsPanel.module.css';
@@ -26,6 +26,14 @@ export default function InputVarsSection({ nodeId }: Props) {
 
   const currentNode = nodes.find((n) => n.id === nodeId);
   const inputVars = currentNode?.data.inputVars ?? [];
+
+  const [selectedVarIndex, setSelectedVarIndex] = useState(0);
+
+  useEffect(() => {
+    if (inputVars.length > 0 && selectedVarIndex >= inputVars.length) {
+      setSelectedVarIndex(Math.max(0, inputVars.length - 1));
+    }
+  }, [inputVars.length, selectedVarIndex]);
 
   const upstreamNodes = useMemo(() => getUpstreamNodes(nodeId), [getUpstreamNodes, nodeId]);
 
@@ -90,6 +98,30 @@ export default function InputVarsSection({ nodeId }: Props) {
     },
     [nodeId, updateInputVar],
   );
+
+  // 用于绑定原生 wheel 事件（passive: false 才能 preventDefault）
+  const wheelContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = wheelContainerRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (inputVars.length <= 1) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.deltaY > 0) {
+        setSelectedVarIndex((prev) => (prev + 1) % inputVars.length);
+      } else {
+        setSelectedVarIndex((prev) => (prev - 1 + inputVars.length) % inputVars.length);
+      }
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+    };
+  }, [inputVars.length]);
 
   // 获取类型的中文名称
   const getTypeLabel = (type: VariableType): string => {
@@ -229,24 +261,42 @@ export default function InputVarsSection({ nodeId }: Props) {
     }
   };
 
+  const selectedVar = inputVars[selectedVarIndex];
+
   return (
     <div className={styles.section}>
-      <h3 className={styles.sectionTitle}>输入变量</h3>
-      <div className={styles.scrollListInput}>
-        {inputVars.length === 0 && (
-          <div className={styles.emptyHint}>暂无输入变量 (由代码中的main函数参数自动生成)</div>
+      <h3 className={styles.sectionTitle}>
+        输入变量
+        {inputVars.length > 1 && (
+          <span className={styles.sectionTitleCount}>
+            {selectedVarIndex + 1} / {inputVars.length}
+          </span>
         )}
-        {inputVars.map((v) => (
-          <div key={v.id} className={styles.varItem}>
+      </h3>
+      {inputVars.length === 0 ? (
+        <div className={styles.emptyHint}>暂无输入变量 (由代码中的main函数参数自动生成)</div>
+      ) : (
+        <div ref={wheelContainerRef}>
+
+          {/* 选中变量的详情 */}
+          <div className={styles.varItem}>
             <div className={styles.twoColumnLayout}>
-              {/* 第一列: 变量名 + 类型 */}
+              {/* 第一列: 变量名下拉选择 + 类型 */}
               <div className={styles.varNameColumn}>
-                <div className={styles.varNameLabel}>
-                  {v.name}
-                </div>
+                <select
+                  className={styles.varNameSelect}
+                  value={selectedVarIndex}
+                  onChange={(e) => setSelectedVarIndex(Number(e.target.value))}
+                >
+                  {inputVars.map((v, idx) => (
+                    <option key={v.id} value={idx}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
                 <div>
-                  <span className={styles.typeIndicator} data-type={v.type}>
-                    {getTypeLabel(v.type)}
+                  <span className={styles.typeIndicator} data-type={selectedVar.type}>
+                    {getTypeLabel(selectedVar.type)}
                   </span>
                 </div>
               </div>
@@ -256,20 +306,20 @@ export default function InputVarsSection({ nodeId }: Props) {
                 {/* 来源类型选择 */}
                 <div className={styles.radioGroup}>
                   <button
-                    className={v.source.type === 'manual' ? styles.radioBtnActive : styles.radioBtn}
-                    onClick={() => handleSourceTypeChange(v.id, 'manual')}
+                    className={selectedVar.source.type === 'manual' ? styles.radioBtnActive : styles.radioBtn}
+                    onClick={() => handleSourceTypeChange(selectedVar.id, 'manual')}
                   >
                     手动
                   </button>
                   <button
-                    className={v.source.type === 'upstream' ? styles.radioBtnActive : styles.radioBtn}
-                    onClick={() => handleSourceTypeChange(v.id, 'upstream')}
+                    className={selectedVar.source.type === 'upstream' ? styles.radioBtnActive : styles.radioBtn}
+                    onClick={() => handleSourceTypeChange(selectedVar.id, 'upstream')}
                   >
                     上游
                   </button>
                   <button
-                    className={v.source.type === 'env' ? styles.radioBtnActive : styles.radioBtn}
-                    onClick={() => handleSourceTypeChange(v.id, 'env')}
+                    className={selectedVar.source.type === 'env' ? styles.radioBtnActive : styles.radioBtn}
+                    onClick={() => handleSourceTypeChange(selectedVar.id, 'env')}
                   >
                     环境
                   </button>
@@ -277,7 +327,7 @@ export default function InputVarsSection({ nodeId }: Props) {
 
                 {/* 根据来源类型显示不同配置 */}
                 <div className={styles.bindingGroup}>
-                  {renderSourceConfig(v)}
+                  {renderSourceConfig(selectedVar)}
                 </div>
               </div>
             </div>
@@ -285,13 +335,13 @@ export default function InputVarsSection({ nodeId }: Props) {
             {/* 变量描述输入区域 */}
             <textarea
               className={styles.varDescriptionTextarea}
-              value={v.description || ''}
-              onChange={(e) => handleDescriptionChange(v.id, e.target.value)}
+              value={selectedVar.description || ''}
+              onChange={(e) => handleDescriptionChange(selectedVar.id, e.target.value)}
               placeholder="变量描述（可选，将用于代码提示）"
             />
           </div>
-        ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -97,8 +97,11 @@ export async function startApiServer(port: number = 3000): Promise<void> {
           }
         }
 
+        // 提取客户端 IP
+        const callerIp = req.socket.remoteAddress || 'unknown';
+
         // 路由到对应处理器
-        const result = await routeRequest(method, pathname, body);
+        const result = await routeRequest(method, pathname, body, callerIp, url.searchParams);
 
         // 发送响应
         res.writeHead(result.status, { 'Content-Type': 'application/json' });
@@ -130,6 +133,10 @@ export async function startApiServer(port: number = 3000): Promise<void> {
       console.log(`  GET  http://localhost:${port}/api/workflows`);
       console.log(`  GET  http://localhost:${port}/api/workflows/:versionId`);
       console.log(`  POST http://localhost:${port}/api/workflows/:versionId/run`);
+      console.log(`  GET  http://localhost:${port}/api/executions`);
+      console.log(`  GET  http://localhost:${port}/api/executions/:id`);
+      console.log(`  POST http://localhost:${port}/api/executions/:id/cancel`);
+      console.log(`  GET  http://localhost:${port}/api/executions/:id/log`);
       resolve();
     });
   });

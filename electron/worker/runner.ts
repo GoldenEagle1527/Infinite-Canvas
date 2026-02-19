@@ -146,6 +146,12 @@ function send(msg: RunnerOutMessage | Omit<RunnerOutMessage, 'threadId'>) {
     ? msg
     : { ...msg, threadId: currentThreadId };
   parentPort?.postMessage(fullMsg);
+  
+  // 立即处理消息队列，确保消息及时发送
+  // 这对于实时日志输出非常重要
+  if (typeof setImmediate !== 'undefined') {
+    setImmediate(() => {});
+  }
 }
 
 function sendLog(
@@ -381,7 +387,6 @@ async function runFlow(config: RunnerStartMessage) {
     // 3. 调用 __main__ 入口函数
     const mainScript = new vm.Script('__main__()', { filename: 'main-call.js' });
     await mainScript.runInContext(sharedContext, {
-      timeout: 300000, // 5分钟超时
       breakOnSigint: true,
     });
 

@@ -60,4 +60,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // 系统信息 API
   getLocalIP: () => ipcRenderer.invoke('system:get-local-ip'),
+  
+  // Dashboard API
+  dashboardGetRunning: () => ipcRenderer.invoke('dashboard:get-running'),
+  dashboardGetHistory: (params: { versionId?: string; projectId?: string; status?: string; limit?: number; offset?: number }) =>
+    ipcRenderer.invoke('dashboard:get-history', params),
+  dashboardGetRecord: (id: string) => ipcRenderer.invoke('dashboard:get-record', id),
+  dashboardGetLogTail: (params: { id: string; bytes?: number }) =>
+    ipcRenderer.invoke('dashboard:get-log-tail', params),
+  dashboardGetFullLog: (id: string) => ipcRenderer.invoke('dashboard:get-full-log', { id }),
+  dashboardCancelExecution: (id: string) => ipcRenderer.invoke('dashboard:cancel-execution', id),
+  dashboardGetStats: () => ipcRenderer.invoke('dashboard:get-stats'),
+  dashboardGetModules: () => ipcRenderer.invoke('dashboard:get-modules'),
+  onDashboardUpdate: (callback: (data: any) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: any) => callback(data);
+    ipcRenderer.on('dashboard:execution-update', handler);
+    return () => {
+      ipcRenderer.removeListener('dashboard:execution-update', handler);
+    };
+  },
 });

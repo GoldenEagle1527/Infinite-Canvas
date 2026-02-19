@@ -97,7 +97,21 @@
   margin-bottom: 8px;
   padding-bottom: 4px;
   border-bottom: 1px solid var(--border-color-light);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
+.sectionTitleCount {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-color);
+  background: linear-gradient(135deg, rgba(0, 122, 255, 0.15) 0%, rgba(0, 122, 255, 0.08) 100%);
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 122, 255, 0.2);
+  margin-left: 8px;
+}
+
 
 .sectionHint {
   font-size: 11px;
@@ -370,6 +384,10 @@
   margin-bottom: 0;
 }
 
+.outputVarItem .varNameSelect {
+  max-width: 200px;
+}
+
 .varItemHeader {
   display: flex;
   align-items: center;
@@ -391,15 +409,29 @@
 }
 
 .scrollListInput {
-  overflow-y: auto;
+  overflow-y: visible;
   padding-right: 2px;
-  max-height: 200px;
+  max-height: none;
 }
 
 .scrollListOutput {
-  overflow-y: auto;
+  overflow-y: visible;
   padding-right: 2px;
-  max-height: 160px;
+  max-height: none;
+}
+
+/* ---- 变量指示器 ---- */
+.varIndicator {
+  margin-bottom: 8px;
+  text-align: center;
+}
+
+.varIndicatorText {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  background: var(--bg-tertiary);
+  padding: 4px 8px;
+  border-radius: 4px;
 }
 
 .scrollListGlobal {
@@ -549,6 +581,38 @@
   word-break: break-all;
   text-align: center;
   font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+}
+
+.varNameSelect {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  padding: 6px 10px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color-light);
+  border-radius: 6px;
+  text-align: center;
+  font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+  width: 100%;
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='%238e8e93' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  padding-right: 24px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+@media (prefers-color-scheme: dark) {
+  .varNameSelect {
+     background-image: url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='%2398989d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+
+.varNameSelect:focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
 }
 
 .varTypeLabel {
@@ -723,7 +787,7 @@
 /* ---- 变量描述输入区域 ---- */
 .varDescriptionTextarea {
   width: 100%;
-  height: calc(1.5em * 3 + 16px + 2px); /* 3行文本高度 + padding + border */
+  height: calc(1.5em * 2 + 16px + 2px); /* 2行文本高度 + padding + border */
   line-height: 1.5;
   padding: 8px 10px;
   font-size: 12px;

@@ -20,7 +20,7 @@ export default function TabBar() {
             onClick={() => setActiveTab(tab.id)}
           >
             <span className={styles.tabIcon}>
-              {tab.type === 'home' ? '🏠' : '📄'}
+              {tab.type === 'home' ? '🏠' : tab.type === 'dashboard' ? '📊' : '📄'}
             </span>
             <span className={styles.tabTitle}>{tab.title}</span>
             {tab.type !== 'home' && (

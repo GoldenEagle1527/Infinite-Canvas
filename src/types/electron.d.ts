@@ -134,6 +134,77 @@ export interface ElectronAPI {
 
   // 系统信息 API
   getLocalIP?: () => Promise<string>;
+
+  // Dashboard API
+  dashboardGetRunning?: () => Promise<Array<{
+    id: string;
+    versionId: string;
+    projectId: string;
+    projectName: string;
+    versionNumber: number;
+    status: string;
+    startedAt: string;
+    finishedAt: string | null;
+    durationMs: number | null;
+    inputParams: any;
+    outputResult: any;
+    errorMessage: string | null;
+    logFilePath: string;
+    logTail: string;
+    callerIp: string;
+  }>>;
+  dashboardGetHistory?: (params: {
+    versionId?: string;
+    projectId?: string;
+    status?: string;
+    dateStr?: string;  // 指定日期，格式 YYYY-MM-DD
+    limit?: number;
+    offset?: number;
+  }) => Promise<{
+    records: Array<{
+      id: string;
+      version_id: string;
+      project_id: string;
+      project_name: string;
+      version_number: number;
+      status: string;
+      started_at: string;
+      finished_at: string | null;
+      duration_ms: number | null;
+      input_params: string | null;
+      output_result: string | null;
+      error_message: string | null;
+      log_file_path: string | null;
+      caller_ip: string | null;
+    }>;
+    total: number;
+  }>;
+  dashboardGetRecord?: (id: string) => Promise<any>;
+  dashboardGetLogTail?: (params: { id: string; bytes?: number }) => Promise<string>;
+  dashboardGetFullLog?: (id: string) => Promise<string>;
+  dashboardCancelExecution?: (id: string) => Promise<{ success: boolean }>;
+  dashboardGetStats?: () => Promise<{
+    total: number;
+    running: number;
+    completed: number;
+    error: number;
+    cancelled: number;
+    byVersion: Array<{
+      versionId: string;
+      projectName: string;
+      versionNumber: number;
+      count: number;
+      running: number;
+    }>;
+  }>;
+  dashboardGetModules?: () => Promise<Array<{
+    versionId: string;
+    projectId: string;
+    projectName: string;
+    versionNumber: number;
+  }>>;
+  dashboardGetDates?: () => Promise<string[]>;  // 返回可用的日期列表，格式 YYYY-MM-DD
+  onDashboardUpdate?: (callback: (data: any) => void) => () => void;
 }
 
 declare global {

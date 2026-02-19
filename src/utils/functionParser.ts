@@ -418,3 +418,24 @@ export function generatePortRoutingTemplate(): string {
   }
 }`;
 }
+
+/**
+ * 生成睡眠模板代码（用于延迟执行）
+ */
+export function generateSleepTemplate(): string {
+  return `async function main(duration = 3000) {
+  // 睡眠指定的毫秒数
+  // duration: 睡眠时长，单位是毫秒，默认3000ms（3秒）
+  
+  console.log(\`开始睡眠 \${duration}ms...\`);
+  
+  await new Promise(resolve => setTimeout(resolve, duration));
+  
+  console.log(\`睡眠结束，已等待 \${duration}ms\`);
+  
+  return {
+    duration: duration,
+    message: \`已睡眠 \${duration}ms\`
+  };
+}`;
+}

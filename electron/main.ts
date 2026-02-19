@@ -1,14 +1,21 @@
 import { app, BrowserWindow, nativeTheme, Menu, ipcMain } from "electron";
 import path from "path";
 import os from "os";
+import fs from "fs";
 import { registerFileHandlers } from "./ipc/fileHandlers";
 import { registerThemeHandlers } from "./ipc/themeHandlers";
 import { registerProjectHandlers } from "./ipc/projectHandlers";
 import { registerExecutionHandlers } from "./ipc/executionHandlers";
+import { registerDashboardHandlers } from "./ipc/dashboardHandlers";
 import { ViteDevServer } from "./utils/viteServer";
 import { initDatabase, closeDatabase, migrateFromFiles } from "./db/database";
 import { loadSettings } from "./utils/projectManager";
 import { startApiServer, stopApiServer } from "./api/apiServer";
+import {
+  initExecutionRecordStore,
+  setDashboardWindow,
+} from "./api/executionRecordStore";
+import { cleanupOldRecords } from "./db/executionRepository";
 
 const isDev = !app.isPackaged;
 const viteServer = new ViteDevServer();
@@ -29,6 +36,9 @@ async function initializeDatabaseWithMigration(): Promise<void> {
       console.log("First time database creation, starting file migration...");
       await migrateFromFiles(projectsDir);
     }
+
+    // 初始化执行记录存储
+    initExecutionRecordStore(projectsDir);
   } catch (error) {
     console.error("Failed to initialize database:", error);
   }
@@ -55,17 +65,17 @@ async function createWindow() {
   Menu.setApplicationMenu(null);
 
   // 注册获取本机 IP 的 IPC handler
-  ipcMain.handle('system:get-local-ip', () => {
+  ipcMain.handle("system:get-local-ip", () => {
     const interfaces = os.networkInterfaces();
     for (const name of Object.keys(interfaces)) {
       for (const iface of interfaces[name]!) {
         // 跳过内部（loopback）和非 IPv4 地址
-        if (iface.family === 'IPv4' && !iface.internal) {
+        if (iface.family === "IPv4" && !iface.internal) {
           return iface.address;
         }
       }
     }
-    return 'localhost';
+    return "localhost";
   });
 
   // 注册 IPC 处理器
@@ -73,6 +83,8 @@ async function createWindow() {
   registerThemeHandlers(mainWindow);
   registerProjectHandlers();
   registerExecutionHandlers(mainWindow);
+  registerDashboardHandlers();
+  setDashboardWindow(mainWindow);
 
   // 加载页面
   if (isDev) {
@@ -115,6 +127,56 @@ app.whenReady().then(async () => {
     console.error("Failed to start API server:", error);
     // API 服务器启动失败不阻止应用启动
   }
+
+  // 异步清理过期执行记录（不阻塞启动）
+  (async () => {
+    try {
+      const result = cleanupOldRecords(30);
+      if (result.deletedCount > 0) {
+        console.log(
+          `[Cleanup] Deleted ${result.deletedCount} expired execution records`,
+        );
+        // 清理对应的日志文件
+        for (const logPath of result.logPaths) {
+          try {
+            if (fs.existsSync(logPath)) {
+              fs.unlinkSync(logPath);
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+        // 删除过期的数据库文件
+        for (const dbPath of result.deletedDbFiles) {
+          try {
+            if (fs.existsSync(dbPath)) {
+              fs.unlinkSync(dbPath);
+              console.log(`[Cleanup] Deleted expired database file: ${dbPath}`);
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+        // 清理空的日期目录
+        const settings = await loadSettings();
+        const logRoot = path.join(settings.projectsDirectory, ".api-logs");
+        if (fs.existsSync(logRoot)) {
+          const dirs = fs.readdirSync(logRoot, { withFileTypes: true });
+          for (const dir of dirs) {
+            if (dir.isDirectory()) {
+              const dirPath = path.join(logRoot, dir.name);
+              const files = fs.readdirSync(dirPath);
+              if (files.length === 0) {
+                fs.rmdirSync(dirPath);
+              }
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.error("[Cleanup] Failed to cleanup old records:", error);
+    }
+  })();
 
   createWindow();
 

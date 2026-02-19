@@ -4,19 +4,41 @@ import * as fs from 'fs';
 import * as fsPromises from 'fs/promises';
 
 let db: Database.Database | null = null;
+let projectsDir: string = '';
+
+// 执行记录数据库缓存（按日期）
+const executionDatabases = new Map<string, Database.Database>();
 
 /**
- * 获取数据库文件路径
+ * 获取主数据库文件路径（versions 表）
  */
-function getDatabasePath(projectsDir: string): string {
+function getDatabasePath(): string {
   return path.join(projectsDir, 'versions.db');
 }
 
 /**
- * 初始化数据库：创建表结构
+ * 获取执行记录数据库文件路径（按日期）
+ * @param dateStr 日期字符串，格式 YYYY-MM-DD
  */
-function initializeTables(database: Database.Database): void {
-  // 创建版本索引表
+function getExecutionDatabasePath(dateStr: string): string {
+  return path.join(projectsDir, '.db', `execution-${dateStr}.db`);
+}
+
+/**
+ * 获取当前日期字符串（YYYY-MM-DD）
+ */
+function getCurrentDateString(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * 初始化主数据库表结构（versions 表）
+ */
+function initializeMainTables(database: Database.Database): void {
   database.exec(`
     CREATE TABLE IF NOT EXISTS versions (
       id TEXT PRIMARY KEY,
@@ -32,29 +54,67 @@ function initializeTables(database: Database.Database): void {
       UNIQUE(project_id, version_number)
     );
 
-    CREATE INDEX IF NOT EXISTS idx_versions_project_id 
+    CREATE INDEX IF NOT EXISTS idx_versions_project_id
       ON versions(project_id);
 
-    CREATE INDEX IF NOT EXISTS idx_versions_project_version 
+    CREATE INDEX IF NOT EXISTS idx_versions_project_version
       ON versions(project_id, version_number DESC);
     
     -- 对于按时间查询所有版本的场景
-    CREATE INDEX IF NOT EXISTS idx_versions_published_at 
+    CREATE INDEX IF NOT EXISTS idx_versions_published_at
       ON versions(published_at DESC);
   `);
 }
 
 /**
+ * 初始化执行记录数据库表结构（api_execution_records 表）
+ */
+function initializeExecutionTables(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS api_execution_records (
+      id TEXT PRIMARY KEY,
+      version_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      project_name TEXT NOT NULL,
+      version_number INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'running',
+      started_at TEXT NOT NULL,
+      finished_at TEXT,
+      duration_ms INTEGER,
+      input_params TEXT,
+      output_result TEXT,
+      error_message TEXT,
+      log_file_path TEXT,
+      caller_ip TEXT,
+      log_tail TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_exec_records_version
+      ON api_execution_records(version_id);
+    
+    CREATE INDEX IF NOT EXISTS idx_exec_records_status
+      ON api_execution_records(status);
+    
+    CREATE INDEX IF NOT EXISTS idx_exec_records_started
+      ON api_execution_records(started_at DESC);
+    
+    CREATE INDEX IF NOT EXISTS idx_exec_records_project
+      ON api_execution_records(project_id);
+  `);
+}
+
+/**
  * 初始化数据库连接
- * @param projectsDir 项目存储根目录
+ * @param dir 项目存储根目录
  * @returns 是否是首次创建数据库
  */
-export function initDatabase(projectsDir: string): boolean {
+export function initDatabase(dir: string): boolean {
   if (db) {
     return false; // 已经初始化
   }
 
-  const dbPath = getDatabasePath(projectsDir);
+  projectsDir = dir;
+  const dbPath = getDatabasePath();
   const isFirstTime = !fs.existsSync(dbPath);
 
   try {
@@ -70,15 +130,123 @@ export function initDatabase(projectsDir: string): boolean {
     db.pragma('page_size = 4096');             // 4KB 页面大小
     db.pragma('wal_autocheckpoint = 1000');    // 每 1000 页自动检查点
 
-    // 初始化表结构
-    initializeTables(db);
+    // 初始化主数据库表结构
+    initializeMainTables(db);
 
-    console.log(`Database initialized at: ${dbPath} (first time: ${isFirstTime})`);
+    // 确保执行记录数据库目录存在
+    const dbDir = path.join(projectsDir, '.db');
+    if (!fs.existsSync(dbDir)) {
+      fs.mkdirSync(dbDir, { recursive: true });
+    }
+
+    console.log(`Main database initialized at: ${dbPath} (first time: ${isFirstTime})`);
     
     return isFirstTime;
   } catch (error) {
     console.error('Failed to initialize database:', error);
     throw error;
+  }
+}
+
+/**
+ * 获取指定日期的执行记录数据库
+ * @param dateStr 日期字符串，格式 YYYY-MM-DD，默认为当前日期
+ * @param autoCreate 如果文件不存在是否自动创建，默认为 true
+ * @returns 数据库实例，如果文件不存在且 autoCreate 为 false 则返回 null
+ */
+export function getExecutionDatabase(dateStr?: string, autoCreate: boolean = true): Database.Database | null {
+  if (!projectsDir) {
+    throw new Error('Database not initialized. Call initDatabase first.');
+  }
+
+  const targetDate = dateStr || getCurrentDateString();
+  
+  // 检查缓存
+  if (executionDatabases.has(targetDate)) {
+    return executionDatabases.get(targetDate)!;
+  }
+
+  const dbPath = getExecutionDatabasePath(targetDate);
+  const isFirstTime = !fs.existsSync(dbPath);
+
+  // 如果文件不存在且不自动创建，返回 null
+  if (!autoCreate && isFirstTime) {
+    return null;
+  }
+
+  try {
+    const execDb = new Database(dbPath);
+    
+    // 性能优化配置
+    execDb.pragma('journal_mode = WAL');
+    execDb.pragma('foreign_keys = ON');
+    execDb.pragma('synchronous = NORMAL');
+    execDb.pragma('cache_size = -64000');
+    execDb.pragma('temp_store = MEMORY');
+    execDb.pragma('mmap_size = 268435456');
+    execDb.pragma('page_size = 4096');
+    execDb.pragma('wal_autocheckpoint = 1000');
+
+    // 初始化执行记录表结构
+    initializeExecutionTables(execDb);
+
+    // 缓存数据库实例
+    executionDatabases.set(targetDate, execDb);
+
+    console.log(`Execution database initialized at: ${dbPath} (first time: ${isFirstTime})`);
+    
+    return execDb;
+  } catch (error) {
+    console.error(`Failed to initialize execution database for date ${targetDate}:`, error);
+    throw error;
+  }
+}
+
+/**
+ * 获取所有执行记录数据库的日期列表
+ * @returns 日期字符串数组，格式 YYYY-MM-DD
+ */
+export function getExecutionDatabaseDates(): string[] {
+  if (!projectsDir) {
+    throw new Error('Database not initialized. Call initDatabase first.');
+  }
+
+  const dbDir = path.join(projectsDir, '.db');
+  
+  if (!fs.existsSync(dbDir)) {
+    return [];
+  }
+
+  const files = fs.readdirSync(dbDir);
+  const dates: string[] = [];
+
+  for (const file of files) {
+    const match = file.match(/^execution-(\d{4}-\d{2}-\d{2})\.db$/);
+    if (match) {
+      dates.push(match[1]);
+    }
+  }
+
+  // 按日期降序排序
+  return dates.sort((a, b) => b.localeCompare(a));
+}
+
+/**
+ * 关闭指定日期的执行记录数据库
+ * @param dateStr 日期字符串，格式 YYYY-MM-DD
+ */
+export function closeExecutionDatabase(dateStr: string): void {
+  if (executionDatabases.has(dateStr)) {
+    const execDb = executionDatabases.get(dateStr)!;
+    try {
+      execDb.pragma('wal_checkpoint(TRUNCATE)');
+      execDb.close();
+      console.log(`Execution database for date ${dateStr} closed`);
+    } catch (error) {
+      console.error(`Error closing execution database for date ${dateStr}:`, error);
+    } finally {
+      executionDatabases.delete(dateStr);
+    }
   }
 }
 
@@ -97,6 +265,12 @@ export function getDatabase(): Database.Database {
  * 关闭数据库连接（优雅关闭，执行 WAL 检查点）
  */
 export function closeDatabase(): void {
+  // 关闭所有执行记录数据库
+  for (const dateStr of executionDatabases.keys()) {
+    closeExecutionDatabase(dateStr);
+  }
+
+  // 关闭主数据库
   if (db) {
     try {
       // WAL 模式下执行检查点，确保所有数据写入主数据库文件
@@ -104,9 +278,9 @@ export function closeDatabase(): void {
       
       // 关闭连接
       db.close();
-      console.log('Database connection closed with checkpoint');
+      console.log('Main database connection closed with checkpoint');
     } catch (error) {
-      console.error('Error closing database:', error);
+      console.error('Error closing main database:', error);
     } finally {
       db = null;
     }

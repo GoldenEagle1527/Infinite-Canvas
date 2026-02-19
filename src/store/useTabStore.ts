@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 export interface Tab {
   id: string;           // 'home' 或 项目ID
-  type: 'home' | 'project';
+  type: 'home' | 'project' | 'dashboard';
   title: string;        // 显示名称
   projectId?: string;   // type='project' 时为项目ID
 }
@@ -13,6 +13,9 @@ interface TabStore {
   
   /** 打开项目标签页。如果该项目已有标签页则激活它，否则新建 */
   openProjectTab: (projectId: string, title: string) => void;
+  
+  /** 打开仪表盘标签页。单例模式，如已存在则激活 */
+  openDashboardTab: () => void;
   
   /** 关闭标签页。不允许关闭 home 标签。关闭后自动激活相邻标签 */
   closeTab: (tabId: string) => void;
@@ -43,6 +46,24 @@ export const useTabStore = create<TabStore>((set, get) => ({
       type: 'project',
       title,
       projectId,
+    };
+    set({ tabs: [...tabs, newTab], activeTabId: newTab.id });
+  },
+  
+  openDashboardTab: () => {
+    const { tabs } = get();
+    // 检查是否已存在仪表盘标签页
+    const existingTab = tabs.find(t => t.type === 'dashboard');
+    if (existingTab) {
+      // 已存在，直接激活
+      set({ activeTabId: existingTab.id });
+      return;
+    }
+    // 新建仪表盘标签页
+    const newTab: Tab = {
+      id: 'dashboard',
+      type: 'dashboard',
+      title: '仪表盘',
     };
     set({ tabs: [...tabs, newTab], activeTabId: newTab.id });
   },

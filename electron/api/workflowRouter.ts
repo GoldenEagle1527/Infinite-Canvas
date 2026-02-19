@@ -13,6 +13,21 @@
 
 import { listAllProjectsWithVersions, getVersion } from '../db/versionRepository';
 import type { VariableMeta } from '../db/versionRepository';
+import {
+  createRecord,
+  appendLog,
+  completeRecord,
+  failRecord,
+  cancelRecord,
+  getRunningRecords,
+  getRunningRecord,
+  readLogTail,
+  readFullLog,
+} from './executionRecordStore';
+import {
+  listRecords as listExecutionRecords,
+  getRecord as getExecutionRecord,
+} from '../db/executionRepository';
 import path from 'path';
 import fs from 'fs';
 import vm from 'vm';
@@ -165,14 +180,27 @@ async function runInSandbox(
   sourceCode: string,
   compiledPath: string,
   options: { env?: any; threadVars?: any; threadOutVars?: any },
+  recordId?: string,
 ): Promise<{ threadVars: any; outVars: any }> {
   return new Promise((resolve, reject) => {
-    // 创建独立的 console（不污染主进程 console）
+    // 格式化参数为字符串
+    const formatArgs = (args: any[]): string =>
+      args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+
+    // 创建独立的 console（拦截输出写入日志）
     const sandboxConsole = {
-      log: (..._args: any[]) => {},      // 静默（或可改为收集日志）
-      warn: (..._args: any[]) => {},
-      error: (..._args: any[]) => {},
-      info: (..._args: any[]) => {},
+      log: (...args: any[]) => {
+        if (recordId) appendLog(recordId, `[LOG] ${formatArgs(args)}\n`);
+      },
+      warn: (...args: any[]) => {
+        if (recordId) appendLog(recordId, `[WARN] ${formatArgs(args)}\n`);
+      },
+      error: (...args: any[]) => {
+        if (recordId) appendLog(recordId, `[ERROR] ${formatArgs(args)}\n`);
+      },
+      info: (...args: any[]) => {
+        if (recordId) appendLog(recordId, `[INFO] ${formatArgs(args)}\n`);
+      },
     };
 
     // 创建沙箱内的 module/exports 对象
@@ -310,6 +338,7 @@ async function runInSandbox(
 async function handleRunWorkflow(
   versionId: string,
   body: any,
+  callerIp: string,
 ): Promise<{ status: number; body: any }> {
   const startTime = Date.now();
 
@@ -370,19 +399,50 @@ async function handleRunWorkflow(
       options.threadOutVars = body.threadOutVars;
     }
 
-    // 6. 在沙箱中执行工作流
-    const result = await runInSandbox(sourceCode, compiledPath, options);
+    // 6. 创建执行记录
+    const recordId = createRecord({
+      versionId,
+      projectId: record.project_id,
+      projectName: record.project_name,
+      versionNumber: record.version_number,
+      inputParams: body,
+      callerIp,
+    });
 
-    const executionTime = Date.now() - startTime;
+    // 7. 在沙箱中执行工作流（传入 recordId 用于日志收集）
+    try {
+      const result = await runInSandbox(sourceCode, compiledPath, options, recordId);
+      const executionTime = Date.now() - startTime;
 
-    return {
-      status: 200,
-      body: {
-        success: true,
-        result,
-        executionTime,
-      },
-    };
+      // 记录完成
+      completeRecord(recordId, result);
+
+      return {
+        status: 200,
+        body: {
+          success: true,
+          executionId: recordId,
+          result,
+          executionTime,
+        },
+      };
+    } catch (error) {
+      const executionTime = Date.now() - startTime;
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      
+      // 记录失败
+      failRecord(recordId, errorMsg);
+
+      return {
+        status: 500,
+        body: {
+          success: false,
+          executionId: recordId,
+          error: errorMsg,
+          executionTime,
+        },
+      };
+    }
   } catch (error) {
     const executionTime = Date.now() - startTime;
     console.error('[API] Workflow execution error:', error);
@@ -399,12 +459,176 @@ async function handleRunWorkflow(
 }
 
 /**
+ * 列出执行记录（分页）
+ * GET /api/executions?versionId=xxx&status=xxx&limit=50&offset=0
+ */
+async function handleListExecutions(
+  searchParams: URLSearchParams,
+): Promise<{ status: number; body: any }> {
+  try {
+    const versionId = searchParams.get('versionId') || undefined;
+    const projectId = searchParams.get('projectId') || undefined;
+    const status = searchParams.get('status') || undefined;
+    const limit = parseInt(searchParams.get('limit') || '50', 10);
+    const offset = parseInt(searchParams.get('offset') || '0', 10);
+
+    // 查询数据库中的历史记录
+    const dbResult = listExecutionRecords({ versionId, projectId, status, limit, offset });
+
+    // 获取运行中的记录
+    const running = getRunningRecords();
+
+    // 合并：运行中的记录在前
+    // 注意：如果有 versionId/status 筛选，需要对运行中记录也做过滤
+    let filteredRunning = running;
+    if (versionId) {
+      filteredRunning = filteredRunning.filter(r => r.versionId === versionId);
+    }
+    if (projectId) {
+      filteredRunning = filteredRunning.filter(r => r.projectId === projectId);
+    }
+    if (status && status !== 'running') {
+      filteredRunning = [];
+    }
+
+    return {
+      status: 200,
+      body: {
+        executions: [...filteredRunning, ...dbResult.records],
+        running: filteredRunning.length,
+        total: dbResult.total + filteredRunning.length,
+        limit,
+        offset,
+      },
+    };
+  } catch (error) {
+    console.error('[API] Failed to list executions:', error);
+    return {
+      status: 500,
+      body: { success: false, error: 'Failed to list executions' },
+    };
+  }
+}
+
+/**
+ * 获取单条执行记录
+ * GET /api/executions/:id
+ */
+async function handleGetExecution(
+  executionId: string,
+): Promise<{ status: number; body: any }> {
+  try {
+    // 先检查运行中的记录
+    const running = getRunningRecord(executionId);
+    if (running) {
+      return { status: 200, body: { execution: running } };
+    }
+
+    // 查询数据库
+    const record = getExecutionRecord(executionId);
+    if (!record) {
+      return {
+        status: 404,
+        body: { success: false, error: `Execution not found: ${executionId}` },
+      };
+    }
+
+    return { status: 200, body: { execution: record } };
+  } catch (error) {
+    console.error('[API] Failed to get execution:', error);
+    return {
+      status: 500,
+      body: { success: false, error: 'Failed to get execution details' },
+    };
+  }
+}
+
+/**
+ * 终止执行
+ * POST /api/executions/:id/cancel
+ */
+async function handleCancelExecution(
+  executionId: string,
+): Promise<{ status: number; body: any }> {
+  try {
+    const success = cancelRecord(executionId);
+    if (!success) {
+      return {
+        status: 404,
+        body: { success: false, error: `Running execution not found: ${executionId}` },
+      };
+    }
+
+    return {
+      status: 200,
+      body: { success: true, message: 'Execution cancelled' },
+    };
+  } catch (error) {
+    console.error('[API] Failed to cancel execution:', error);
+    return {
+      status: 500,
+      body: { success: false, error: 'Failed to cancel execution' },
+    };
+  }
+}
+
+/**
+ * 获取执行日志
+ * GET /api/executions/:id/log?tail=4096
+ */
+async function handleGetExecutionLog(
+  executionId: string,
+  searchParams: URLSearchParams,
+): Promise<{ status: number; body: any }> {
+  try {
+    // 先检查运行中的记录
+    const running = getRunningRecord(executionId);
+    if (running) {
+      return {
+        status: 200,
+        body: { log: running.logTail, isRunning: true },
+      };
+    }
+
+    // 查询数据库获取日志文件路径
+    const record = getExecutionRecord(executionId);
+    if (!record || !record.log_file_path) {
+      return {
+        status: 404,
+        body: { success: false, error: `Execution log not found: ${executionId}` },
+      };
+    }
+
+    const tailBytes = parseInt(searchParams.get('tail') || '0', 10);
+    let log: string;
+    if (tailBytes > 0) {
+      log = await readLogTail(record.log_file_path, tailBytes);
+    } else {
+      log = await readFullLog(record.log_file_path);
+    }
+
+    return {
+      status: 200,
+      body: { log, isRunning: false },
+    };
+  } catch (error) {
+    console.error('[API] Failed to get execution log:', error);
+    return {
+      status: 500,
+      body: { success: false, error: 'Failed to get execution log' },
+    };
+  }
+}
+
+/**
  * 路由请求到对应的处理器
  */
 export async function routeRequest(
   method: string,
   pathname: string,
   body: any,
+  callerIp: string = 'unknown',
+  searchParams: URLSearchParams = new URLSearchParams(),
 ): Promise<{ status: number; body: any }> {
   // GET /api/health
   if (method === 'GET' && pathname === '/api/health') {
@@ -425,7 +649,30 @@ export async function routeRequest(
   // POST /api/workflows/:versionId/run
   if (method === 'POST' && pathname.match(/^\/api\/workflows\/[^/]+\/run$/)) {
     const versionId = parseVersionId(pathname)!;
-    return handleRunWorkflow(versionId, body);
+    return handleRunWorkflow(versionId, body, callerIp);
+  }
+
+  // GET /api/executions
+  if (method === 'GET' && pathname === '/api/executions') {
+    return handleListExecutions(searchParams);
+  }
+
+  // GET /api/executions/:id
+  if (method === 'GET' && pathname.match(/^\/api\/executions\/[^/]+$/)) {
+    const execId = pathname.match(/^\/api\/executions\/([^/]+)$/)![1];
+    return handleGetExecution(decodeURIComponent(execId));
+  }
+
+  // POST /api/executions/:id/cancel
+  if (method === 'POST' && pathname.match(/^\/api\/executions\/[^/]+\/cancel$/)) {
+    const execId = pathname.match(/^\/api\/executions\/([^/]+)\/cancel$/)![1];
+    return handleCancelExecution(decodeURIComponent(execId));
+  }
+
+  // GET /api/executions/:id/log
+  if (method === 'GET' && pathname.match(/^\/api\/executions\/[^/]+\/log$/)) {
+    const execId = pathname.match(/^\/api\/executions\/([^/]+)\/log$/)![1];
+    return handleGetExecutionLog(decodeURIComponent(execId), searchParams);
   }
 
   // 404 Not Found
@@ -439,6 +686,10 @@ export async function routeRequest(
         'GET  /api/workflows',
         'GET  /api/workflows/:versionId',
         'POST /api/workflows/:versionId/run',
+        'GET  /api/executions',
+        'GET  /api/executions/:id',
+        'POST /api/executions/:id/cancel',
+        'GET  /api/executions/:id/log',
       ],
     },
   };

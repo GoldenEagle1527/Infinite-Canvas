@@ -1,3 +1,4 @@
+import { useTabStore } from '@/store/useTabStore';
 import styles from './TopNavBar.module.css';
 
 interface TopNavBarProps {
@@ -7,7 +8,15 @@ interface TopNavBarProps {
 export default function TopNavBar({ onOpenSettings }: TopNavBarProps) {
   return (
     <div className={styles.topNavBar}>
-      <h1 className={styles.title}>Infinite Canvas</h1>
+      <h1
+        className={styles.title}
+        onDoubleClick={() => {
+          useTabStore.getState().openDashboardTab();
+        }}
+        title="双击打开仪表盘"
+      >
+        Infinite Canvas
+      </h1>
       <button
         className={styles.settingsBtn}
         onClick={onOpenSettings}

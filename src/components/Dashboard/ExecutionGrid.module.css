@@ -1,0 +1,102 @@
+.gridWrapper {
+  width: 100%;
+  height: 100%;
+}
+
+/* ========== 状态徽章 ========== */
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.status_running {
+  background: rgba(34, 197, 94, 0.15);
+  color: rgb(34, 197, 94);
+}
+
+.status_completed {
+  background: rgba(59, 130, 246, 0.15);
+  color: rgb(59, 130, 246);
+}
+
+.status_error {
+  background: rgba(239, 68, 68, 0.15);
+  color: rgb(239, 68, 68);
+}
+
+.status_cancelled {
+  background: rgba(156, 163, 175, 0.15);
+  color: rgb(156, 163, 175);
+}
+
+/* ========== 日志预览 ========== */
+.logPreview {
+  font-family: 'Consolas', 'Monaco', monospace;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-height: 42px; /* 约3行 */
+  line-height: 14px;
+  margin: 0;
+  padding: 2px 0;
+}
+
+.noLog {
+  color: var(--text-tertiary);
+  font-style: italic;
+}
+
+/* ========== 时长显示 ========== */
+.durationRunning {
+  color: rgb(34, 197, 94);
+  font-weight: 500;
+}
+
+/* ========== 操作按钮 ========== */
+.cancelBtn,
+.downloadBtn {
+  border: none;
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.cancelBtn {
+  background: rgba(239, 68, 68, 0.1);
+  color: rgb(239, 68, 68);
+}
+
+.cancelBtn:hover {
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.downloadBtn {
+  background: rgba(59, 130, 246, 0.1);
+  color: rgb(59, 130, 246);
+}
+
+.downloadBtn:hover {
+  background: rgba(59, 130, 246, 0.2);
+}
+
+/* ========== 空状态覆盖层 ========== */
+.noRows {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100px;
+  color: var(--text-tertiary);
+  font-size: 14px;
+}

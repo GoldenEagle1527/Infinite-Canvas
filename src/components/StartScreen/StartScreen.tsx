@@ -1,20 +1,22 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
-import { useProjectStore } from '@/store/useProjectStore';
-import { useTabStore } from '@/store/useTabStore';
-import TopNavBar from './TopNavBar';
-import FilterBar from './FilterBar';
-import CreateProjectCard from './CreateProjectCard';
-import CreateProjectDialog from './CreateProjectDialog';
-import ProjectCard from './ProjectCard';
-import SettingsDialog from './SettingsDialog';
-import styles from './StartScreen.module.css';
-import type { AppSettings } from '@/types/project';
+import { useEffect, useState, useCallback, useMemo } from "react";
+import { useProjectStore } from "@/store/useProjectStore";
+import { useTabStore } from "@/store/useTabStore";
+import TopNavBar from "./TopNavBar";
+import FilterBar from "./FilterBar";
+import CreateProjectCard from "./CreateProjectCard";
+import CreateProjectDialog from "./CreateProjectDialog";
+import ProjectCard from "./ProjectCard";
+import SettingsDialog from "./SettingsDialog";
+import styles from "./StartScreen.module.css";
+import type { AppSettings } from "@/types/project";
 
 export default function StartScreen() {
   const [showSettings, setShowSettings] = useState(false);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
+    null,
+  );
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   const {
@@ -31,7 +33,6 @@ export default function StartScreen() {
     clearError,
   } = useProjectStore();
 
-
   // 加载项目列表
   useEffect(() => {
     void loadProjects();
@@ -40,7 +41,7 @@ export default function StartScreen() {
   // 错误提示
   useEffect(() => {
     if (error) {
-      console.error('StartScreen error:', error);
+      console.error("StartScreen error:", error);
       clearError();
     }
   }, [error, clearError]);
@@ -64,14 +65,14 @@ export default function StartScreen() {
       result = result.filter(
         (p) =>
           p.name.toLowerCase().includes(query) ||
-          p.description.toLowerCase().includes(query)
+          p.description.toLowerCase().includes(query),
       );
     }
 
     // 标签过滤（交集：项目必须包含所有选中标签）
     if (selectedTags.length > 0) {
       result = result.filter((p) =>
-        selectedTags.every((tag) => p.tags?.includes(tag))
+        selectedTags.every((tag) => p.tags?.includes(tag)),
       );
     }
 
@@ -84,11 +85,12 @@ export default function StartScreen() {
       if (metadata) {
         const success = await openProject(metadata.id);
         if (success) {
+          setShowCreateDialog(false);
           useTabStore.getState().openProjectTab(metadata.id, name);
         }
       }
     },
-    [createProject, openProject]
+    [createProject, openProject],
   );
 
   const handleProjectSelect = useCallback(
@@ -96,11 +98,13 @@ export default function StartScreen() {
       setSelectedProjectId(projectId);
       const success = await openProject(projectId);
       if (success) {
-        const project = projects.find(p => p.id === projectId);
-        useTabStore.getState().openProjectTab(projectId, project?.name || '未命名项目');
+        const project = projects.find((p) => p.id === projectId);
+        useTabStore
+          .getState()
+          .openProjectTab(projectId, project?.name || "未命名项目");
       }
     },
-    [openProject, projects]
+    [openProject, projects],
   );
 
   const handleProjectDelete = useCallback(
@@ -109,15 +113,16 @@ export default function StartScreen() {
       if (selectedProjectId === projectId) {
         setSelectedProjectId(null);
       }
+      useTabStore.getState().closeTab(`project-${projectId}`);
     },
-    [deleteProject, selectedProjectId]
+    [deleteProject, selectedProjectId],
   );
 
   const handleUpdateTags = useCallback(
     async (projectId: string, tags: string[]) => {
       await updateProjectMetadata(projectId, { tags });
     },
-    [updateProjectMetadata]
+    [updateProjectMetadata],
   );
 
   const handleSaveSettings = useCallback(
@@ -127,7 +132,7 @@ export default function StartScreen() {
         await loadProjects();
       }
     },
-    [updateSettings, loadProjects]
+    [updateSettings, loadProjects],
   );
 
   if (isLoading && projects.length === 0) {

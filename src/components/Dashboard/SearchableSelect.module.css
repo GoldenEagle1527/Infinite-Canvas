@@ -1,0 +1,175 @@
+/* 容器 */
+.container {
+  position: relative;
+  min-width: 150px;
+}
+
+/* 输入框包装器 */
+.inputWrapper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+}
+
+.inputWrapper:hover {
+  border-color: var(--accent-color);
+}
+
+.inputWrapper:focus-within {
+  outline: none;
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.1);
+}
+
+/* 搜索输入框 */
+.searchInput {
+  flex: 1;
+  border: none;
+  background: transparent;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: inherit;
+  padding: 0;
+}
+
+.searchInput::placeholder {
+  color: var(--text-secondary);
+}
+
+/* 选中文本 */
+.selectedText {
+  flex: 1;
+  color: var(--text-primary);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 占位符文本 */
+.placeholderText {
+  flex: 1;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* 清除按钮 */
+.clearBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  border-radius: 3px;
+  transition: all 0.2s ease;
+}
+
+.clearBtn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* 下拉箭头 */
+.arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  transition: transform 0.2s ease;
+  pointer-events: none;
+}
+
+.arrowOpen {
+  transform: rotate(180deg);
+}
+
+/* 下拉面板 */
+.dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  z-index: 100;
+  padding: 4px 0;
+}
+
+/* 自定义滚动条 */
+.dropdown::-webkit-scrollbar {
+  width: 6px;
+}
+
+.dropdown::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dropdown::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 3px;
+}
+
+.dropdown::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+/* 选项 */
+.option {
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.option:hover {
+  background: var(--bg-hover);
+}
+
+/* 键盘高亮 */
+.highlighted {
+  background: var(--bg-hover);
+}
+
+/* 选中项 */
+.selected {
+  background: var(--primary-color-alpha);
+  color: var(--primary-color);
+  font-weight: 500;
+}
+
+.selected:hover {
+  background: var(--primary-color-alpha);
+}
+
+/* 无结果提示 */
+.noResults {
+  padding: 12px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+}

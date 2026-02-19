@@ -3,6 +3,7 @@ import { useTheme } from './hooks/useTheme';
 import TabBar from './components/TabBar/TabBar';
 import StartScreen from './components/StartScreen/StartScreen';
 import ProjectCanvas from './components/ProjectCanvas/ProjectCanvas';
+import Dashboard from './components/Dashboard/Dashboard';
 import styles from './App.module.css';
 
 export default function App() {
@@ -24,6 +25,8 @@ export default function App() {
           >
             {tab.type === 'home' ? (
               <StartScreen />
+            ) : tab.type === 'dashboard' ? (
+              <Dashboard />
             ) : (
               <ProjectCanvas projectId={tab.projectId!} />
             )}
