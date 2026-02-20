@@ -153,35 +153,36 @@ function getPortRouteInfo(
   edges: InlineFlowEdge[],
   reachableIds: Set<string>,
 ): PortRouteInfo {
-  const defaultDownstream = edges
-    .filter(
-      (e) =>
-        e.source === nodeId &&
-        !e.data?.isFlashbackLink &&
-        reachableIds.has(e.target),
-    )
-    .map((e) => e.target);
-
+  // 新端口模型：所有端口都通过 sourceHandle 标识
+  // - 'default': 主出口
+  // - 其他字符串: 动态端口 ID
+  
   const portRoutesMap: Record<string, string[]> = {};
-  const edgesWithHandle = edges.filter(
+  
+  // 收集所有从该节点出发的边（排除闪回装饰线）
+  const outEdges = edges.filter(
     (e) =>
       e.source === nodeId &&
       !e.data?.isFlashbackLink &&
-      e.sourceHandle != null &&
       reachableIds.has(e.target),
   );
 
-  for (const edge of edgesWithHandle) {
-    const handle = edge.sourceHandle!;
-    if (!portRoutesMap[handle]) {
-      portRoutesMap[handle] = [];
+  for (const edge of outEdges) {
+    // sourceHandle 为 null/undefined 时，视为 'default'
+    const portId = edge.sourceHandle || 'default';
+    if (!portRoutesMap[portId]) {
+      portRoutesMap[portId] = [];
     }
-    portRoutesMap[handle].push(edge.target);
+    portRoutesMap[portId].push(edge.target);
   }
 
+  // 如果有任何端口路由，返回完整映射
+  const hasRoutes = Object.keys(portRoutesMap).length > 0;
+  
   return {
-    portRoutes: Object.keys(portRoutesMap).length > 0 ? portRoutesMap : null,
-    defaultDownstream,
+    portRoutes: hasRoutes ? portRoutesMap : null,
+    // defaultDownstream 保持为所有下游（用于兼容无端口路由的旧逻辑）
+    defaultDownstream: outEdges.map((e) => e.target),
   };
 }
 
@@ -652,13 +653,13 @@ function generateNormalNodeDownstream(
   const lines: string[] = [];
 
   if (portRoutes) {
-    // 有端口路由
+    // 新端口模型：有端口路由（包含 'default' 和动态端口）
     lines.push("");
     lines.push(
       `${pad}if (${resultVar} && typeof ${resultVar} === "object" && "__port__" in ${resultVar}) {`,
     );
     lines.push(
-      `${pad}  const __port__ = __normalizePort__(String(${resultVar}.__port__));`,
+      `${pad}  const __port__ = String(${resultVar}.__port__ || 'default');`,
     );
     lines.push(`${pad}  delete node_${sanitizedId}_map.__port__;`);
     lines.push(
@@ -667,15 +668,15 @@ function generateNormalNodeDownstream(
     lines.push(`${pad}  __nodeComplete__("${node.id}");`);
     lines.push("");
 
-    // 收集所有有端口路由的下游 ID（用于确定 skipped 节点）
+    // 收集所有端口的下游 ID（用于确定 skipped 节点）
     const allPortTargets = new Set<string>();
     for (const targets of Object.values(portRoutes)) {
       for (const t of targets) allPortTargets.add(t);
     }
 
     let isFirst = true;
-    for (const [port, targets] of Object.entries(portRoutes)) {
-      const escapedPort = port.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    for (const [portId, targets] of Object.entries(portRoutes)) {
+      const escapedPort = portId.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
       const keyword = isFirst ? "if" : "} else if";
       lines.push(`${pad}  ${keyword} (__port__ === "${escapedPort}") {`);
 
@@ -691,7 +692,6 @@ function generateNormalNodeDownstream(
       for (const targetId of targets) {
         const targetNode = sortedNodes.find((n) => n.id === targetId);
         if (targetNode) {
-          // 为分支内节点创建独立的 processedNodes 追踪（防止共享分支污染）
           const branchProcessed = new Set(processedNodes);
           const subLines = generateNodeBlock(
             targetNode,
@@ -702,13 +702,6 @@ function generateNormalNodeDownstream(
             branchProcessed,
             indent + 2,
           );
-          // 将已处理的新节点同步回 processedNodes
-          for (const id of branchProcessed) {
-            if (!processedNodes.has(id)) {
-              // 仅当节点在所有分支中都出现时才标记为全局已处理
-              // 此处简化：只标记第一次出现的
-            }
-          }
           lines.push(...subLines);
         }
       }
@@ -722,22 +715,34 @@ function generateNormalNodeDownstream(
     );
     lines.push(`${pad}  }`);
     lines.push(`${pad}} else {`);
+    lines.push(`${pad}  // 无 __port__ 字段，走 default 端口`);
     lines.push(`${pad}  __nodeComplete__("${node.id}");`);
 
-    // 无端口时执行所有默认下游
-    for (const nextId of defaultDownstream) {
-      const nextNode = sortedNodes.find((n) => n.id === nextId);
-      if (nextNode) {
-        const subLines = generateNodeBlock(
-          nextNode,
-          sortedNodes,
-          edges,
-          reachableIds,
-          flashbackTargetMap,
-          processedNodes,
-          indent + 1,
-        );
-        lines.push(...subLines);
+    // 无 __port__ 时，尝试走 default 端口
+    const defaultTargets = portRoutes['default'] || [];
+    if (defaultTargets.length > 0) {
+      // 标记其他端口的下游为 skipped
+      const skippedIds = [...allPortTargets].filter(
+        (id) => !defaultTargets.includes(id),
+      );
+      for (const skippedId of skippedIds) {
+        lines.push(`${pad}  __nodeSkip__("${skippedId}");`);
+      }
+      
+      for (const nextId of defaultTargets) {
+        const nextNode = sortedNodes.find((n) => n.id === nextId);
+        if (nextNode) {
+          const subLines = generateNodeBlock(
+            nextNode,
+            sortedNodes,
+            edges,
+            reachableIds,
+            flashbackTargetMap,
+            processedNodes,
+            indent + 1,
+          );
+          lines.push(...subLines);
+        }
       }
     }
 

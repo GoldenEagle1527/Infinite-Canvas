@@ -380,11 +380,18 @@ export function generateMainFunctionTemplate(): string {
   // 支持异步操作，例如:
   // await new Promise(resolve => setTimeout(resolve, 1000));
   
-  // 可选: 通过 __port__ 字段指定输出端口（实现条件路由）
-  // 使用 Port 枚举: Port.TOP_LEFT, Port.TOP, Port.TOP_RIGHT,
-  //                 Port.LEFT, Port.RIGHT,
-  //                 Port.BOTTOM_LEFT, Port.BOTTOM, Port.BOTTOM_RIGHT
-  // 示例: return { __port__: Port.RIGHT, output1: 'result' };
+  // 动态端口路由：
+  // 1. 在 __ports__ 中声明可用的动态端口（可选，主出口 'default' 始终存在）
+  // 2. 通过 __port__ 字段指定输出端口
+  // 示例：
+  // return {
+  //   output1: 'result',
+  //   __port__: 'success',  // 路由到 success 端口
+  //   __ports__: [
+  //     { id: 'success', label: '成功' },
+  //     { id: 'fail', label: '失败' }
+  //   ]
+  // };
   
   return {
     output1: 'result',
@@ -398,22 +405,29 @@ export function generateMainFunctionTemplate(): string {
  */
 export function generatePortRoutingTemplate(): string {
   return `async function main(condition = true) {
-  // 通过 __port__ 字段指定输出端口，实现条件路由
-  // 可用端口: Port.TOP_LEFT, Port.TOP, Port.TOP_RIGHT,
-  //          Port.LEFT, Port.RIGHT,
-  //          Port.BOTTOM_LEFT, Port.BOTTOM, Port.BOTTOM_RIGHT
+  // 动态端口条件路由示例
+  // 1. 声明动态端口（可选，主出口 'default' 始终存在）
+  // 2. 根据条件返回不同的 __port__ 值
 
   if (condition) {
     return {
-      __port__: Port.TOP_RIGHT,
+      __port__: 'success',
       result: true,
-      message: '条件为真'
+      message: '条件为真',
+      __ports__: [
+        { id: 'success', label: '成功路径' },
+        { id: 'fail', label: '失败路径' }
+      ]
     };
   } else {
     return {
-      __port__: Port.BOTTOM_RIGHT,
+      __port__: 'fail',
       result: false,
-      message: '条件为假'
+      message: '条件为假',
+      __ports__: [
+        { id: 'success', label: '成功路径' },
+        { id: 'fail', label: '失败路径' }
+      ]
     };
   }
 }`;
@@ -438,4 +452,150 @@ export function generateSleepTemplate(): string {
     message: \`已睡眠 \${duration}ms\`
   };
 }`;
+}
+
+/**
+ * 从代码中解析动态端口声明
+ *
+ * 解析 return 语句中的 __ports__ 字段，格式如：
+ * return {
+ *   output1: 'value',
+ *   __ports__: [
+ *     { id: 'success', label: '成功' },
+ *     { id: 'fail', label: '失败' }
+ *   ]
+ * };
+ *
+ * @param code - JavaScript 代码
+ * @returns 动态端口数组
+ */
+export function parseDynamicPorts(code: string): Array<{ id: string; label?: string }> {
+  if (!code || !code.trim()) {
+    return [];
+  }
+
+  try {
+    // 移除注释
+    const cleanCode = removeComments(code);
+    
+    // 提取所有完整的 return 语句（使用括号匹配处理嵌套）
+    const returnStatements = extractReturnStatements(cleanCode);
+    const allPorts = new Map<string, { id: string; label?: string }>();
+    
+    // 遍历每个 return 语句，提取 __ports__ 定义
+    for (const stmt of returnStatements) {
+      // 匹配 __ports__: [...] 字段
+      const portsMatch = stmt.match(/__ports__\s*:\s*\[([^\]]*(?:\[[^\]]*\][^\]]*)*)\]/s);
+      if (!portsMatch) {
+        continue;
+      }
+      
+      const portsArrayContent = portsMatch[1];
+      
+      // 解析端口对象数组
+      // 简单策略：匹配 { id: 'xxx', label: 'yyy' } 格式
+      const portObjectRegex = /\{([^}]*)\}/g;
+      let match;
+      
+      while ((match = portObjectRegex.exec(portsArrayContent)) !== null) {
+        const objContent = match[1];
+        
+        // 提取 id 字段
+        const idMatch = objContent.match(/id\s*:\s*['"]([^'"]+)['"]/);
+        if (!idMatch) continue;
+        
+        const id = idMatch[1];
+        
+        // 提取 label 字段（可选）
+        const labelMatch = objContent.match(/label\s*:\s*['"]([^'"]+)['"]/);
+        const label = labelMatch ? labelMatch[1] : undefined;
+        
+        // 使用 Map 去重，同一个 id 只保留第一次出现的定义
+        if (!allPorts.has(id)) {
+          allPorts.set(id, { id, label });
+        }
+      }
+    }
+    
+    return Array.from(allPorts.values());
+  } catch (error) {
+    console.error('解析动态端口失败:', error);
+    return [];
+  }
+}
+
+/**
+ * 从代码中提取所有完整的 return 语句
+ * 使用括号匹配来处理嵌套的对象和数组
+ */
+function extractReturnStatements(code: string): string[] {
+  const results: string[] = [];
+  let i = 0;
+  
+  while (i < code.length) {
+    // 查找 "return "
+    const returnIdx = code.indexOf('return', i);
+    if (returnIdx === -1) break;
+    
+    // 确保 return 是一个完整的关键字（前后是空白或特殊字符）
+    const beforeChar = returnIdx > 0 ? code[returnIdx - 1] : ' ';
+    const afterIdx = returnIdx + 6; // "return".length
+    const afterChar = afterIdx < code.length ? code[afterIdx] : ' ';
+    
+    if (!/[\s;{}()]/.test(beforeChar) || !/[\s;{}()]/.test(afterChar)) {
+      i = returnIdx + 6;
+      continue;
+    }
+    
+    // 找到 return 后面的 {
+    let braceIdx = afterIdx;
+    while (braceIdx < code.length && /\s/.test(code[braceIdx])) {
+      braceIdx++;
+    }
+    
+    if (braceIdx >= code.length || code[braceIdx] !== '{') {
+      i = returnIdx + 6;
+      continue;
+    }
+    
+    // 使用括号计数器找到匹配的 }
+    let depth = 1;
+    let j = braceIdx + 1;
+    let inString = false;
+    let stringChar = '';
+    
+    while (j < code.length && depth > 0) {
+      const char = code[j];
+      
+      if (inString) {
+        if (char === '\\') {
+          j += 2; // 跳过转义字符
+          continue;
+        }
+        if (char === stringChar) {
+          inString = false;
+        }
+      } else {
+        if (char === '"' || char === "'" || char === '`') {
+          inString = true;
+          stringChar = char;
+        } else if (char === '{') {
+          depth++;
+        } else if (char === '}') {
+          depth--;
+        }
+      }
+      j++;
+    }
+    
+    if (depth === 0) {
+      // 提取完整的 return 语句
+      const returnStatement = code.substring(returnIdx, j);
+      results.push(returnStatement);
+    }
+    
+    i = j;
+  }
+  
+  return results;
 }

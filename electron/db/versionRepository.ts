@@ -308,6 +308,20 @@ export function updateProjectName(projectId: string, newName: string): void {
 }
 
 /**
+ * 删除项目的所有版本记录
+ */
+export function deleteProjectVersions(projectId: string): number {
+  const db = getDatabase();
+  
+  const stmt = db.prepare(`
+    DELETE FROM versions WHERE project_id = ?
+  `);
+
+  const result = stmt.run(projectId);
+  return result.changes;
+}
+
+/**
  * 检查版本是否存在
  */
 export function versionExists(versionId: string): boolean {

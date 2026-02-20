@@ -1,16 +1,10 @@
 import { Node, Edge } from 'reactflow';
 import type { FunctionSignature } from '@/utils/functionParser';
 
-// 端点位置枚举 - 8个端点
-export enum HandlePosition {
-  TopLeft = 'top-left',
-  TopCenter = 'top-center',
-  TopRight = 'top-right',
-  MiddleLeft = 'middle-left',
-  MiddleRight = 'middle-right',
-  BottomLeft = 'bottom-left',
-  BottomCenter = 'bottom-center',
-  BottomRight = 'bottom-right',
+// 动态端口定义
+export interface DynamicPort {
+  id: string;           // 端口 ID（用于路由）
+  label?: string;       // 端口标签（显示文本）
 }
 
 // 变量类型
@@ -135,6 +129,8 @@ export interface NodeData {
   executionStatus: NodeExecutionStatus;
   // 缓存解析的函数签名
   functionSignature?: FunctionSignature;
+  // 动态端口列表（从代码解析）
+  dynamicPorts?: DynamicPort[];
   // 类型特有配置
   flashbackConfig?: FlashbackConfig;
   executeConfig?: ExecuteConfig;       // 执行画布配置（仅 execute 节点使用）

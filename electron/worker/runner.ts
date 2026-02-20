@@ -72,47 +72,6 @@ type RunnerOutMessage =
       nodeId?: string;
     };
 
-// ─── Port 枚举（与旧版相同） ────────────
-
-const PORT_ENUM = {
-  TOP_LEFT: 'top-left',
-  TOP: 'top-center',
-  TOP_CENTER: 'top-center',
-  TOP_RIGHT: 'top-right',
-  LEFT: 'middle-left',
-  MIDDLE_LEFT: 'middle-left',
-  RIGHT: 'middle-right',
-  MIDDLE_RIGHT: 'middle-right',
-  BOTTOM_LEFT: 'bottom-left',
-  BOTTOM: 'bottom-center',
-  BOTTOM_CENTER: 'bottom-center',
-  BOTTOM_RIGHT: 'bottom-right',
-} as const;
-
-const VALID_HANDLE_IDS = new Set([
-  'top-left',
-  'top-center',
-  'top-right',
-  'middle-left',
-  'middle-right',
-  'bottom-left',
-  'bottom-center',
-  'bottom-right',
-]);
-
-/**
- * 标准化端口名
- */
-function normalizeHandleId(value: string): string | null {
-  const normalized = value.trim().toLowerCase();
-  if (VALID_HANDLE_IDS.has(normalized)) return normalized;
-  const parts = normalized.split('-');
-  if (parts.length === 2) {
-    const swapped = `${parts[1]}-${parts[0]}`;
-    if (VALID_HANDLE_IDS.has(swapped)) return swapped;
-  }
-  return null;
-}
 
 // ─── 全局状态 ────────────
 
@@ -259,10 +218,10 @@ function createSharedContext(
   };
 
   /**
-   * 标准化端口名
+   * 标准化端口名（新端口模型：直接返回字符串）
    */
-  const __normalizePort__ = (rawPort: string): string | null => {
-    return normalizeHandleId(rawPort);
+  const __normalizePort__ = (rawPort: string): string => {
+    return String(rawPort || 'default');
   };
 
   /**
@@ -303,7 +262,6 @@ function createSharedContext(
     outVars: outVarsProxy,
     setVar,
     setOutVar,
-    Port: PORT_ENUM,
 
     // 运行时 API（供编译后的 __main__ 调用）
     __nodeStart__,

@@ -122,16 +122,39 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
 
     onConnect: (connection) => {
       set((state) => {
-        // 检查目标节点是否已经有输入连接（闪回装饰连线不计入）
         const targetNodeId = connection.target;
         const sourceNodeId = connection.source;
-        const hasExistingInput = state.edges.some(
-          (edge) => edge.target === targetNodeId && !edge.data?.isFlashbackLink
-        );
+        const sourceHandleId = connection.sourceHandle;
+        const targetHandleId = connection.targetHandle;
 
-        // 如果目标节点已经有输入连接，则不允许新建连接
+        // 新端口模型验证规则：
+        // 1. 不能自连接
+        if (sourceNodeId === targetNodeId) {
+          console.warn('不能连接到自身节点');
+          return state;
+        }
+
+        // 2. 目标端口（input）最多接受 1 条入边
+        const hasExistingInput = state.edges.some(
+          (edge) =>
+            edge.target === targetNodeId &&
+            edge.targetHandle === targetHandleId &&
+            !edge.data?.isFlashbackLink
+        );
         if (hasExistingInput) {
-          console.warn(`节点 ${targetNodeId} 已经有一个输入连接，无法添加更多输入`);
+          console.warn(`目标端口已经有连接，无法添加更多`);
+          return state;
+        }
+
+        // 3. 源端口（default 或动态端口）最多发出 1 条出边
+        const hasExistingOutput = state.edges.some(
+          (edge) =>
+            edge.source === sourceNodeId &&
+            edge.sourceHandle === sourceHandleId &&
+            !edge.data?.isFlashbackLink
+        );
+        if (hasExistingOutput) {
+          console.warn(`源端口已经有连接，无法添加更多`);
           return state;
         }
 
@@ -512,7 +535,13 @@ export function createFlowStore(paramsCacheStore: ParamsCacheStoreApi) {
         const existingMap = new Map<string, OutputVariable>();
         existingVars.forEach((v) => existingMap.set(v.name, v));
 
-        const newOutputVars: OutputVariable[] = outputKeys.map((key) => {
+        // 过滤掉 __port__ 和 __ports__ 字段（这些是端口路由元数据，不是输出变量）
+        const filteredKeys = outputKeys.filter((key) => {
+          const keyName = typeof key === 'string' ? key : key.name;
+          return keyName !== '__port__' && keyName !== '__ports__';
+        });
+
+        const newOutputVars: OutputVariable[] = filteredKeys.map((key) => {
           const keyName = typeof key === 'string' ? key : key.name;
           const inferredType = typeof key === 'string' ? undefined : key.type;
           const existing = existingMap.get(keyName);

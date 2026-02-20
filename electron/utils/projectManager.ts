@@ -241,6 +241,11 @@ export async function deleteProject(projectsDir: string, projectId: string): Pro
     throw new Error(`Invalid project ID: ${projectId}`);
   }
   
+  // 1. 删除数据库中该项目的所有版本记录
+  const deletedCount = versionRepo.deleteProjectVersions(projectId);
+  console.log(`Deleted ${deletedCount} version records for project ${projectId}`);
+  
+  // 2. 删除项目文件夹
   const projectPath = path.join(projectsDir, projectId);
   await fs.rm(projectPath, { recursive: true, force: true });
 }

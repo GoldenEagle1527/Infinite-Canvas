@@ -140,7 +140,7 @@ export default function Canvas() {
         onDrop={onDrop}
         onDragOver={onDragOver}
         nodeTypes={nodeTypes}
-        connectionMode={ConnectionMode.Loose}
+        connectionMode={ConnectionMode.Strict}
         selectionMode={SelectionMode.Partial}
         selectionOnDrag
         panOnDrag={panOnDrag}

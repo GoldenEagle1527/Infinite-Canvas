@@ -1,19 +1,21 @@
 /* ============================================
-   CustomNode — 自定义节点样式
+   CustomNode — 自定义节点样式（端口在边线上）
    ============================================ */
 
 .node {
   background: var(--node-bg);
-  border: 1.5px solid var(--node-border);
-  border-radius: 12px;
+  border: 2px solid var(--node-border);
+  border-radius: 10px;
   box-shadow: var(--node-shadow);
   padding: 0;
   cursor: pointer;
   transition: all 0.2s ease;
   position: relative;
   min-width: 120px;
-  max-width: 300px;
+  max-width: 280px;
   overflow: visible;
+  display: flex;
+  flex-direction: column;
 }
 
 .node:hover {
@@ -27,21 +29,29 @@
 
 /* ---- 类型颜色条 ---- */
 .typeBar {
-  height: 4px;
+  height: 2px;
   width: 100%;
-  border-radius: 12px 12px 0 0;
-  /* 颜色由 data-node-type 在 reactflow-overrides.css 中通过 border-top 控制，
-     此处作为备用占位 */
+  border-radius: 10px 10px 0 0;
+  /* 颜色由 data-node-type 在 reactflow-overrides.css 中通过 border-top 控制 */
 }
 
-/* ---- 节点内容 ---- */
-.content {
-  padding: 12px 16px;
+/* ---- 两栏布局 ---- */
+.twoColumnLayout {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  min-height: 0;
+}
+
+/* 左栏：输入口 + 节点名称 */
+.leftColumn {
+  flex: 1;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
+  gap: 6px;
+  padding: 8px 8px 8px 14px;
+  position: relative;
+  min-width: 0; /* 允许文本溢出省略 */
 }
 
 .typeIcon {
@@ -57,27 +67,84 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  flex: 1;
 }
 
-/* ---- 端点 (Handle) ---- */
+/* 右栏：输出端口列表 */
+.rightColumn {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  padding: 6px 12px 6px 6px;
+  gap: 4px;
+  min-width: 80px;
+  border-left: 1px solid color-mix(in srgb, var(--node-border) 30%, transparent);
+}
+
+/* ---- 端点 (Handle) — 默认隐藏，悬浮显示实心小圆点 ---- */
 .handle {
-  width: 10px !important;
-  height: 10px !important;
+  width: 8px !important;
+  height: 8px !important;
   background: var(--handle-color) !important;
-  border: 2px solid var(--node-bg) !important;
+  border: none !important;
   border-radius: 50% !important;
-  transition: transform 0.15s ease;
-  opacity: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease !important;
+  opacity: 0 !important;
+  pointer-events: all !important;
+  z-index: 10 !important;
 }
 
+/* 鼠标悬浮在节点上时显示端点 */
 .node:hover .handle {
-  opacity: 1;
+  opacity: 1 !important;
 }
 
+/* 左侧 handle：圆心骑在左边框线上
+   handle 在 .leftColumn(position:relative) 内
+   leftColumn 的左边缘即紧贴节点 border 内侧
+   left:0 = leftColumn 左边缘 = border 内侧
+   translate(-50%) 让圆心再向左偏移 6px(半径)
+   这样圆心大约落在 border 中线附近 */
+.handle[data-handlepos="left"] {
+  left: 0px !important;
+  transform: translate(-50%, -50%) !important;
+}
+
+/* 右侧 handle：圆心骑在右边框线上
+   handle 在 .portItem 内，portItem 在 .rightColumn(padding-right:12px) 内
+   需要向右偏移：12px(padding) + 2px(border) = 14px，再考虑 translate(50%) 即 6px
+   所以 right = -(14+6) = -20px ... 但实际用 translate 抵消，设 right:-14px + translate(50%,-50%) */
+.handle[data-handlepos="right"] {
+  right: -14px !important;
+  transform: translate(50%, -50%) !important;
+}
+
+/* 端点自身 hover 效果 */
 .handle:hover {
-  transform: scale(1.4);
   background: var(--handle-hover) !important;
-  opacity: 1;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--handle-hover) 25%, transparent) !important;
+}
+
+/* 选中节点时也显示端点 */
+.selected .handle {
+  opacity: 1 !important;
+}
+
+/* 端口项 */
+.portItem {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  position: relative;
+}
+
+.portLabel {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex: 1;
+  text-align: right;
 }
 
 /* ---- 执行状态指示器 ---- */

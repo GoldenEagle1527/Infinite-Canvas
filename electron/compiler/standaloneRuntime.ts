@@ -203,41 +203,6 @@ export function generateCLIParserCode(): string {
   ].join('\n');
 }
 
-/**
- * 生成 Port 枚举
- */
-export function generatePortEnum(): string {
-  return [
-    '// ═══ Port 枚举 ═══════════════════════════════════════════════════',
-    '',
-    'const Port = {',
-    '  TOP_LEFT: "top-left",',
-    '  TOP: "top-center",',
-    '  TOP_CENTER: "top-center",',
-    '  TOP_RIGHT: "top-right",',
-    '  LEFT: "middle-left",',
-    '  MIDDLE_LEFT: "middle-left",',
-    '  RIGHT: "middle-right",',
-    '  MIDDLE_RIGHT: "middle-right",',
-    '  BOTTOM_LEFT: "bottom-left",',
-    '  BOTTOM: "bottom-center",',
-    '  BOTTOM_CENTER: "bottom-center",',
-    '  BOTTOM_RIGHT: "bottom-right",',
-    '};',
-    '',
-    'const VALID_HANDLE_IDS = new Set([',
-    '  "top-left",',
-    '  "top-center",',
-    '  "top-right",',
-    '  "middle-left",',
-    '  "middle-right",',
-    '  "bottom-left",',
-    '  "bottom-center",',
-    '  "bottom-right",',
-    ']);',
-    '',
-  ].join('\n');
-}
 
 /**
  * 生成运行时 API 函数
@@ -261,16 +226,9 @@ export function generateRuntimeAPICode(): string {
     '  }',
     '}',
     '',
-    '// 标准化端口名',
+    '// 标准化端口名（新端口模型：直接返回字符串）',
     'function __normalizePort__(rawPort) {',
-    '  const normalized = String(rawPort).trim().toLowerCase();',
-    '  if (VALID_HANDLE_IDS.has(normalized)) return normalized;',
-    '  const parts = normalized.split("-");',
-    '  if (parts.length === 2) {',
-    '    const swapped = `${parts[1]}-${parts[0]}`;',
-    '    if (VALID_HANDLE_IDS.has(swapped)) return swapped;',
-    '  }',
-    '  return null;',
+    '  return String(rawPort || "default");',
     '}',
     '',
     '// Console 节点上下文（用于跟踪当前执行的节点）',
@@ -469,7 +427,6 @@ export function generateStandaloneRuntime(
     generateStandaloneHeader(),
     generateVariableInitCode(envVars, threadVars, threadOutVars),
     generateCLIParserCode(),
-    generatePortEnum(),
     generateRuntimeAPICode(),
   ].join('\n');
 }

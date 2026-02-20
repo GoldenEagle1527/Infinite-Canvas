@@ -61,6 +61,7 @@ export interface InlineNodeData {
   code: string;
   nodeType: 'event-start' | 'flashback' | 'normal' | 'execute';
   executionStatus: string;
+  dynamicPorts?: Array<{ id: string; label?: string }>;
   flashbackConfig?: InlineFlashbackConfig;
   executeConfig?: InlineExecuteConfig;
 }

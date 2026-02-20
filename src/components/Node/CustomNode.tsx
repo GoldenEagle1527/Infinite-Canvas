@@ -4,21 +4,6 @@ import type { NodeData, NodeType } from '@/types';
 import { calculateNodeWidth } from '@/utils/nodeUtils';
 import styles from './CustomNode.module.css';
 
-/** 8 个端点配置：顶部3 + 左右各1 + 底部3 */
-const HANDLES = [
-  // 顶部 3 个
-  { id: 'top-left', position: Position.Top, style: { left: '10%' } },
-  { id: 'top-center', position: Position.Top, style: { left: '50%' } },
-  { id: 'top-right', position: Position.Top, style: { left: '90%' } },
-  // 左右中间各 1 个
-  { id: 'middle-left', position: Position.Left, style: { top: '50%' } },
-  { id: 'middle-right', position: Position.Right, style: { top: '50%' } },
-  // 底部 3 个
-  { id: 'bottom-left', position: Position.Bottom, style: { left: '10%' } },
-  { id: 'bottom-center', position: Position.Bottom, style: { left: '50%' } },
-  { id: 'bottom-right', position: Position.Bottom, style: { left: '90%' } },
-] as const;
-
 /**
  * 根据节点类型返回对应图标
  */
@@ -37,22 +22,36 @@ function getTypeIcon(nodeType: NodeType): string {
 }
 
 /**
- * 自定义节点组件
+ * 自定义节点组件 - 端口在边线上
  *
- * - 每个端点位置渲染一个 Handle（type="source"），在 ConnectionMode.Loose 下可双向连接
- * - `data-node-type` 和 `data-status` 属性驱动 reactflow-overrides.css 中的样式
+ * 端口布局：
+ * - 左侧：固定入口 (id="input", type="target") - 位于左边线中央
+ * - 右侧：主出口 (id="default", type="source") + 动态端口 - 沿右边线均匀分布
+ * - 端口圆点骑在节点边框上，半内半外
  */
 const CustomNode = memo(({ data, selected }: NodeProps<NodeData>) => {
   const typeIcon = getTypeIcon(data.nodeType);
 
-  const width = useMemo(() => {
-    return calculateNodeWidth(data.label);
-  }, [data.label]);
+  // 所有右侧端口：主出口 + 动态端口
+  const rightPorts = useMemo(() => {
+    const ports = [{ id: 'default', label: '默认' }];
+    if (data.dynamicPorts && data.dynamicPorts.length > 0) {
+      ports.push(...data.dynamicPorts);
+    }
+    return ports;
+  }, [data.dynamicPorts]);
+
+  // 计算节点高度（基于端口数量）
+  const nodeHeight = useMemo(() => {
+    const portSpacing = 32;
+    const portCount = rightPorts.length;
+    return Math.max(48, portCount * portSpacing + 16);
+  }, [rightPorts.length]);
 
   return (
     <div
       className={`${styles.node} ${selected ? styles.selected : ''}`}
-      style={{ width }}
+      style={{ minWidth: '180px', height: `${nodeHeight}px` }}
       data-node-type={data.nodeType}
       data-status={data.executionStatus}
     >
@@ -65,32 +64,44 @@ const CustomNode = memo(({ data, selected }: NodeProps<NodeData>) => {
               y="1.5"
               width="calc(100% - 3px)"
               height="calc(100% - 3px)"
-              rx="13"
-              ry="13"
+              rx="9"
+              ry="9"
             />
           </svg>
         </div>
       )}
 
-      {/* 8 个端点 — 在 ConnectionMode.Loose 下，type="source" 的 Handle 可双向连接 */}
-      {HANDLES.map((h) => (
-        <Handle
-          key={h.id}
-          type="source"
-          position={h.position}
-          id={h.id}
-          style={h.style}
-          className={styles.handle}
-        />
-      ))}
-
-      {/* 节点类型颜色条（颜色由 data-node-type 在 reactflow-overrides.css 中控制） */}
+      {/* 节点类型颜色条 */}
       <div className={styles.typeBar} />
 
-      {/* 节点内容 */}
-      <div className={styles.content}>
-        <span className={styles.typeIcon}>{typeIcon}</span>
-        <span className={styles.label}>{data.label}</span>
+      {/* 两栏布局容器 */}
+      <div className={styles.twoColumnLayout}>
+        {/* 左侧：输入口 + 节点名称 */}
+        <div className={styles.leftColumn}>
+          <Handle
+            type="target"
+            position={Position.Left}
+            id="input"
+            className={styles.handle}
+          />
+          <span className={styles.typeIcon}>{typeIcon}</span>
+          <span className={styles.label}>{data.label}</span>
+        </div>
+
+        {/* 右侧：输出端口列表 */}
+        <div className={styles.rightColumn}>
+          {rightPorts.map((port, index) => (
+            <div key={port.id} className={styles.portItem}>
+              <span className={styles.portLabel}>{port.label}</span>
+              <Handle
+                type="source"
+                position={Position.Right}
+                id={port.id}
+                className={styles.handle}
+              />
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* 执行状态指示器 */}

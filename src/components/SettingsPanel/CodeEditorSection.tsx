@@ -1,11 +1,10 @@
-﻿import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
 import type * as monacoEditor from 'monaco-editor';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useProjectFlowStore, useProjectStores } from '@/store/ProjectStoreContext';
-import { parseMainFunction, generateMainFunctionTemplate, generatePortRoutingTemplate, generateSleepTemplate, parseReturnKeys } from '@/utils/functionParser';
+import { parseMainFunction, generateMainFunctionTemplate, generatePortRoutingTemplate, generateSleepTemplate, parseReturnKeys, parseDynamicPorts } from '@/utils/functionParser';
 import type { VariableType, GlobalVariable, ThreadVariable, ThreadOutVariable } from '@/types';
-import { PORT_ENUM } from '@/utils/nodeUtils';
 import styles from './SettingsPanel.module.css';
 
 /**
@@ -101,21 +100,6 @@ function buildSandboxDts(
     '/** 更新线程输出变量 */',
     'declare function setOutVar(name: string, value: any): void;',
     '',
-    '/** 端口路由枚举 */',
-    'declare const Port: {',
-    '  TOP_LEFT: "top-left";',
-    '  TOP: "top-center";',
-    '  TOP_CENTER: "top-center";',
-    '  TOP_RIGHT: "top-right";',
-    '  LEFT: "middle-left";',
-    '  MIDDLE_LEFT: "middle-left";',
-    '  RIGHT: "middle-right";',
-    '  MIDDLE_RIGHT: "middle-right";',
-    '  BOTTOM_LEFT: "bottom-left";',
-    '  BOTTOM: "bottom-center";',
-    '  BOTTOM_CENTER: "bottom-center";',
-    '  BOTTOM_RIGHT: "bottom-right";',
-    '};',
   ].join('\n');
 }
 
@@ -183,6 +167,10 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
         // 解析返回值键并同步输出变量（即使为空也要同步，以清空之前的输出变量）
         const returnKeys = parseReturnKeys(code, flowStore.getState().environmentVariables, signature.parameters);
         flowStore.getState().syncOutputVariablesWithResult(nodeId, returnKeys);
+
+        // 解析动态端口并同步到节点数据
+        const dynamicPorts = parseDynamicPorts(code);
+        updateNodeData(nodeId, { dynamicPorts });
 
         const currentNode = flowStore.getState().nodes.find((n) => n.id === nodeId);
         if (currentNode) {

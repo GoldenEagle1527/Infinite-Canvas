@@ -1,9 +1,6 @@
 // 节点相关类型
-export {
-  HandlePosition,
-} from './node';
-
 export type {
+  DynamicPort,
   VariableType,
   InputVariable,
   InputVariableSource,
