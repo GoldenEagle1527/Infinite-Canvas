@@ -1,36 +1,24 @@
 // 节点相关类型
 export type {
   DynamicPort,
-  VariableType,
-  InputVariable,
-  InputVariableSource,
-  OutputVariable,
-  GlobalVariable,
-  ThreadVariable,
-  ThreadOutVariable,
   NodeType,
   NodeExecutionStatus,
-  FlashbackConfig,
-  FlashbackTargetSource,
   ExecuteConfig,
   EdgeData,
   NodeData,
   FlowNode,
   FlowEdge,
-  FlowDocument,
+  VarEntry,
+  VariableType,
+  GlobalVariable,
   WorkflowVersion,
 } from './node';
 
 // 执行相关类型
 export type {
-  NodeOutputResults,
-  ExecutionContext,
   ExecutionLog,
+  ExecutionContext,
   CompileError,
-  CompileResult,
-  WorkerStartMessage,
-  WorkerStopMessage,
-  WorkerInMessage,
   WorkerOutMessage,
 } from './execution';
 

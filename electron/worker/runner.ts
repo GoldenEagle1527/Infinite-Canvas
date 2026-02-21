@@ -1,17 +1,18 @@
 /**
  * 新一代执行器 (Runner)
  *
- * 在 worker_threads 中运行，接收编译器产物（JS 代码），
- * 在共享 vm context 中执行。
+ * 在 worker_threads 中运行，直接执行 JS 文件内容（无编译步骤）。
+ * JS 文件包含完整的运行时 API 和 __main__ 函数。
  *
- * 核心变化：
- *   - 编译器产出单一的 jsCode（包含 __main__ 入口函数）
- *   - runner.ts 只需：注入运行时 API → 加载 jsCode → 调用 __main__()
- *   - 不再需要 FlowGraphJson 和递归 executeNode 逻辑
+ * 核心职责：
+ *   - 创建 vm.Context 沙箱环境
+ *   - 注入 hook 函数（__onNodeStart__ 等）
+ *   - 执行 JS 代码
+ *   - 转发执行状态和日志消息
  *
  * 消息协议：
- *   - 接收: RunnerInMessage (start | stop)
- *   - 发送: RunnerOutMessage (与旧版兼容)
+ *   - 接收: RunnerStartMessage (start | stop)
+ *   - 发送: RunnerOutMessage (node-status | log | completed | error)
  *
  * 注意：此文件运行在 Node.js worker_threads 上下文中，不能使用 DOM API 或路径别名。
  */
@@ -24,11 +25,7 @@ import * as vm from 'vm';
 interface RunnerStartMessage {
   type: 'start';
   jsCode: string;
-  envVars: Record<string, any>;
-  threadVars: Record<string, any>;
-  threadOutVars: Record<string, any>;
   threadId: string;
-  startNodeName: string;
 }
 
 interface RunnerStopMessage {
@@ -37,7 +34,7 @@ interface RunnerStopMessage {
 
 type RunnerInMessage = RunnerStartMessage | RunnerStopMessage;
 
-// 发送的消息类型（扁平格式，与 src/types/execution.ts 的 WorkerOutMessage 对齐）
+// 发送的消息类型（与 src/types/execution.ts 的 WorkerOutMessage 对齐）
 type RunnerOutMessage =
   | {
       type: 'node-status';
@@ -107,7 +104,6 @@ function send(msg: RunnerOutMessage | Omit<RunnerOutMessage, 'threadId'>) {
   parentPort?.postMessage(fullMsg);
   
   // 立即处理消息队列，确保消息及时发送
-  // 这对于实时日志输出非常重要
   if (typeof setImmediate !== 'undefined') {
     setImmediate(() => {});
   }
@@ -135,165 +131,148 @@ function sendLog(
 // ─── 创建共享 vm context ────────────
 
 /**
- * 创建共享 vm context，注入运行时 API
+ * 创建共享 vm context，注入 hook 函数
  * 所有节点函数和 __main__ 都在这个共享 context 中执行
  */
 function createSharedContext(
-  envVars: Record<string, any>,
-  threadVars: Record<string, any>,
-  threadOutVars: Record<string, any>,
   threadId: string,
-  _startNodeName: string,
 ): vm.Context {
-  // sandboxConsole - 初始为全局日志（无节点上下文）
-  let currentNodeId: string | null = null;
-  let currentNodeName = '';
+  // ─── 节点上下文追踪（用于 console 代理） ────────────
+  let sandboxCurrentNodeId: string | null = null;
+  let sandboxCurrentNodeName = '';
 
-  const sandboxConsole = {
-    log: (...args: any[]) =>
-      sendLog(currentNodeId, currentNodeName, 'info', args.map((a) => String(a)).join(' ')),
-    warn: (...args: any[]) =>
-      sendLog(currentNodeId, currentNodeName, 'warn', args.map((a) => String(a)).join(' ')),
-    error: (...args: any[]) =>
-      sendLog(currentNodeId, currentNodeName, 'error', args.map((a) => String(a)).join(' ')),
-    info: (...args: any[]) =>
-      sendLog(currentNodeId, currentNodeName, 'info', args.map((a) => String(a)).join(' ')),
-  };
-
-  // ─── 运行时 API 函数（供编译后的 __main__ 调用） ────────────
+  // ─── Hook 函数（由 runner 注入，供 JS 文件中的运行时 API 调用） ────────────
 
   /**
-   * 标记节点开始执行（发送 running 状态，无延迟）
-   *
-   * 注意：为了追求最大执行性能，移除了延迟。
-   * 快速执行的节点可能在 UI 上看不到状态变化，但这是正常的。
+   * 节点开始执行 hook
+   * JS 文件中的 __nodeStart__ 会检查并调用此函数
    */
-  const __nodeStart__ = async (nodeId: string, _label: string) => {
+  const __onNodeStart__ = async (nodeId: string, label: string) => {
+    // 同步 runner 端的节点上下文（用于 console 代理追踪日志来源）
+    sandboxCurrentNodeId = nodeId;
+    sandboxCurrentNodeName = label || '';
     send({ type: 'node-status', nodeId, status: 'running', threadId });
-    // 无延迟，追求最大执行速度
   };
 
   /**
-   * 标记节点执行完成
+   * 节点执行完成 hook
    */
-  const __nodeComplete__ = (nodeId: string) => {
+  const __onNodeComplete__ = (nodeId: string) => {
     send({ type: 'node-status', nodeId, status: 'completed', threadId });
   };
 
   /**
-   * 标记节点执行出错
+   * 节点执行出错 hook
    */
-  const __nodeError__ = (nodeId: string) => {
+  const __onNodeError__ = (nodeId: string) => {
     send({ type: 'node-status', nodeId, status: 'error', threadId });
   };
 
   /**
-   * 标记节点跳过
+   * 节点跳过 hook
    */
-  const __nodeSkip__ = (nodeId: string) => {
+  const __onNodeSkip__ = (nodeId: string) => {
     send({ type: 'node-status', nodeId, status: 'skipped', threadId });
   };
 
   /**
-   * 发送节点输出
+   * 日志 hook
+   * JS 文件中的 __log__ 会检查并调用此函数
    */
-  const __nodeOutput__ = (nodeId: string, outputMap: Record<string, any>) => {
-    send({ type: 'node-output', nodeId, output: { ...outputMap }, threadId });
-  };
-
-  /**
-   * 发送日志
-   */
-  const __log__ = (nodeId: string | null, label: string, level: string, message: string, isSystem: boolean = false) => {
+  const __onLog__ = (nodeId: string | null, label: string, level: string, message: string, isSystem: boolean = false) => {
     sendLog(nodeId, label, level, message, isSystem);
   };
 
   /**
-   * 检查是否已停止执行
+   * 节点输出 hook
+   * JS 文件中的 __nodeOutput__ 会检查并调用此函数
    */
-  const __checkStopped__ = () => {
+  const __onNodeOutput__ = (nodeId: string, output: Record<string, any>) => {
+    send({ type: 'node-output', nodeId, output: { ...output }, threadId });
+  };
+
+  /**
+   * 停止信号检查（由 JS 文件中的运行时 API 调用）
+   */
+  const __checkStoppedFromRunner__ = () => {
     if (stopped) {
       throw new StopSignal();
     }
   };
 
-  /**
-   * 标准化端口名（新端口模型：直接返回字符串）
-   */
-  const __normalizePort__ = (rawPort: string): string => {
-    return String(rawPort || 'default');
+  // 创建 module 和 exports 对象（模拟 CommonJS 环境）
+  const moduleObj = {
+    exports: {},
+    id: 'flow-execution',
+    filename: 'flow.js',
+    loaded: false,
+    parent: null,
+    children: [],
+    paths: [],
   };
 
-  /**
-   * 更新 console 的节点上下文
-   */
-  const __updateConsoleContext__ = (nodeId: string | null, nodeName: string) => {
-    currentNodeId = nodeId;
-    currentNodeName = nodeName;
-  };
-
-  // 创建只读代理对象
-  const threadVarsProxy = new Proxy(threadVars, {
-    set: () => {
-      throw new Error('threadVars is read-only. Use setVar() to update.');
-    },
+  // 创建 require 对象（让 require.main === module 判断可以工作）
+  const requireFunc = require;
+  
+  // 模拟 require.main 为 null，这样 JS 文件中的 if (require.main === module) 不会自动执行
+  // 我们将在 runInContext 后手动调用 __main__
+  Object.defineProperty(requireFunc, 'main', {
+    value: null,
+    writable: false,
+    configurable: true,
   });
 
-  const outVarsProxy = new Proxy(threadOutVars, {
-    set: () => {
-      throw new Error('outVars is read-only. Use setOutVar() to update.');
+  // 创建代理 console 对象，将用户的 console.log/warn/error/info 转发到执行日志 UI
+  const sandboxConsole = {
+    log: (...args: any[]) => {
+      const msg = args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+      sendLog(sandboxCurrentNodeId, sandboxCurrentNodeName, 'log', msg);
     },
-  });
-
-  // setVar / setOutVar 函数
-  const setVar = (name: string, value: any) => {
-    threadVars[name] = value;
-  };
-
-  const setOutVar = (name: string, value: any) => {
-    threadOutVars[name] = value;
+    warn: (...args: any[]) => {
+      const msg = args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+      sendLog(sandboxCurrentNodeId, sandboxCurrentNodeName, 'warn', msg);
+    },
+    error: (...args: any[]) => {
+      const msg = args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+      sendLog(sandboxCurrentNodeId, sandboxCurrentNodeName, 'error', msg);
+    },
+    info: (...args: any[]) => {
+      const msg = args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+      sendLog(sandboxCurrentNodeId, sandboxCurrentNodeName, 'info', msg);
+    },
   };
 
   // 创建 context 对象
   const contextObj: any = {
-    console: sandboxConsole,
-    env: Object.freeze({ ...envVars }),
-    threadVars: threadVarsProxy,
-    outVars: outVarsProxy,
-    setVar,
-    setOutVar,
-
-    // 运行时 API（供编译后的 __main__ 调用）
-    __nodeStart__,
-    __nodeComplete__,
-    __nodeError__,
-    __nodeSkip__,
-    __nodeOutput__,
-    __log__,
-    __checkStopped__,
-    __normalizePort__,
-    __updateConsoleContext__,
-
-    // Node.js 完整能力
-    require: require,
+    // Node.js 基础能力
+    require: requireFunc,
+    module: moduleObj,
+    exports: moduleObj.exports,
+    __filename: 'flow.js',
+    __dirname: process.cwd(),
     Buffer: Buffer,
     URL: URL,
     URLSearchParams: URLSearchParams,
     TextEncoder: TextEncoder,
     TextDecoder: TextDecoder,
-    JSON: JSON,
-    AbortController: AbortController,
-    fetch: fetch,
+    console: sandboxConsole,
     process: process,
     setTimeout: setTimeout,
     setInterval: setInterval,
     clearTimeout: clearTimeout,
     clearInterval: clearInterval,
+    setImmediate: setImmediate,
+    clearImmediate: clearImmediate,
+
+    // 全局对象
     Promise: Promise,
     Error: Error,
     TypeError: TypeError,
     RangeError: RangeError,
     SyntaxError: SyntaxError,
+    ReferenceError: ReferenceError,
+    EvalError: EvalError,
+    URIError: URIError,
     Math: Math,
     Date: Date,
     RegExp: RegExp,
@@ -307,6 +286,31 @@ function createSharedContext(
     WeakSet: WeakSet,
     WeakMap: WeakMap,
     Symbol: Symbol,
+    JSON: JSON,
+    parseInt: parseInt,
+    parseFloat: parseFloat,
+    isNaN: isNaN,
+    isFinite: isFinite,
+    decodeURI: decodeURI,
+    decodeURIComponent: decodeURIComponent,
+    encodeURI: encodeURI,
+    encodeURIComponent: encodeURIComponent,
+    escape: escape,
+    unescape: unescape,
+
+    // 现代 Node.js API
+    AbortController: AbortController,
+    fetch: fetch,
+    global: undefined, // 避免访问真实 global
+
+    // Hook 函数（供 JS 文件中的运行时 API 调用）
+    __onNodeStart__,
+    __onNodeComplete__,
+    __onNodeError__,
+    __onNodeSkip__,
+    __onLog__,
+    __onNodeOutput__,
+    __checkStoppedFromRunner__,
   };
 
   return vm.createContext(contextObj);
@@ -315,35 +319,26 @@ function createSharedContext(
 // ─── 主执行流程 ────────────
 
 async function runFlow(config: RunnerStartMessage) {
-  const {
-    jsCode,
-    envVars,
-    threadVars,
-    threadOutVars,
-    threadId,
-    startNodeName,
-  } = config;
+  const { jsCode, threadId } = config;
 
   currentThreadId = threadId;
-  currentStartNodeName = startNodeName;
+  // 从 JS 代码中解析 startNodeName（如果需要的话，或者从消息中传递）
+  currentStartNodeName = 'Flow';
   stopped = false;
 
   try {
-    // 1. 创建共享 vm context，注入运行时 API
-    const sharedContext = createSharedContext(
-      envVars,
-      threadVars || {},
-      threadOutVars || {},
-      threadId,
-      startNodeName,
-    );
+    // 1. 创建共享 vm context，注入 hook 函数
+    const sharedContext = createSharedContext(threadId);
 
-    // 2. 加载编译后的 JS 代码到 context（包含所有节点函数和 __main__）
-    const script = new vm.Script(jsCode, { filename: 'compiled-flow.js' });
+    // 2. 执行 JS 代码（加载所有函数定义和运行时 API）
+    const script = new vm.Script(jsCode, { filename: 'flow.js' });
     script.runInContext(sharedContext);
 
-    // 3. 调用 __main__ 入口函数
-    const mainScript = new vm.Script('__main__()', { filename: 'main-call.js' });
+    // 3. 手动调用 __main__ 函数
+    // 注意：JS 文件末尾的 if (require.main === module) 块不会执行，因为我们设置了 require.main = null
+    const mainScript = new vm.Script('(async () => { await __main__(); })()', { 
+      filename: 'main-call.js' 
+    });
     await mainScript.runInContext(sharedContext, {
       breakOnSigint: true,
     });
@@ -374,10 +369,10 @@ async function runFlow(config: RunnerStartMessage) {
     
     // 如果有堆栈信息，也发送日志
     if (errorStack) {
-      sendLog(null, startNodeName, 'error', `执行失败: ${errorMsg}`, true);
-      sendLog(null, startNodeName, 'error', `堆栈追踪:\n${errorStack}`, true);
+      sendLog(null, currentStartNodeName, 'error', `执行失败: ${errorMsg}`, true);
+      sendLog(null, currentStartNodeName, 'error', `堆栈追踪:\n${errorStack}`, true);
     } else {
-      sendLog(null, startNodeName, 'error', `执行失败: ${errorMsg}`, true);
+      sendLog(null, currentStartNodeName, 'error', `执行失败: ${errorMsg}`, true);
     }
   }
 }

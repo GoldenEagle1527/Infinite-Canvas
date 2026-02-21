@@ -1,6 +1,5 @@
 import { ipcMain, dialog } from 'electron';
 import * as projectManager from '../utils/projectManager';
-import { compile } from '../compiler/compiler';
 import * as versionRepo from '../db/versionRepository';
 
 export function registerProjectHandlers() {
@@ -134,37 +133,15 @@ export function registerProjectHandlers() {
   });
 
   // 读取参数缓存
-  ipcMain.handle('params-cache:read', async (_event, projectId: string) => {
-    try {
-      // 验证项目 ID 防止路径遍历攻击
-      if (!projectManager.validateProjectId(projectId)) {
-        throw new Error(`Invalid project ID: ${projectId}`);
-      }
-      
-      const settings = await projectManager.loadSettings();
-      const cacheData = await projectManager.readParamsCache(settings.projectsDirectory, projectId);
-      return cacheData;
-    } catch (error) {
-      console.error('Failed to read params cache:', error);
-      return null;
-    }
+  // @deprecated 已废弃 - 不再使用 params-cache.json，始终返回 null
+  ipcMain.handle('params-cache:read', async (_event, _projectId: string) => {
+    return null;
   });
 
   // 保存参数缓存
-  ipcMain.handle('params-cache:save', async (_event, projectId: string, cacheData: string) => {
-    try {
-      // 验证项目 ID 防止路径遍历攻击
-      if (!projectManager.validateProjectId(projectId)) {
-        throw new Error(`Invalid project ID: ${projectId}`);
-      }
-      
-      const settings = await projectManager.loadSettings();
-      await projectManager.saveParamsCache(settings.projectsDirectory, projectId, cacheData);
-      return true;
-    } catch (error) {
-      console.error('Failed to save params cache:', error);
-      return false;
-    }
+  // @deprecated 已废弃 - 不再使用 params-cache.json，始终返回 true（不执行操作）
+  ipcMain.handle('params-cache:save', async (_event, _projectId: string, _cacheData: string) => {
+    return true;
   });
 
   // 获取版本列表
@@ -203,56 +180,18 @@ export function registerProjectHandlers() {
   });
 
   // 发布新版本并编译
-  ipcMain.handle('versions:publish-with-compile', async (_event, projectId: string, description: string, snapshotJson: string, compilePayload: any) => {
+  // 注意：编译器已移除，此功能暂不可用
+  ipcMain.handle('versions:publish-with-compile', async (_event, projectId: string, _description: string, _snapshotJson: string, _compilePayload: any) => {
     try {
       // 验证项目 ID 防止路径遍历攻击
       if (!projectManager.validateProjectId(projectId)) {
         throw new Error(`Invalid project ID: ${projectId}`);
       }
       
-      const settings = await projectManager.loadSettings();
-      const snapshot = JSON.parse(snapshotJson);
-      
-      // 编译画布
-      const {
-        startNodeId,
-        nodes,
-        edges,
-        envVars,
-        threadVars,
-        threadOutVars,
-      } = compilePayload;
-      
-      const compileResult = compile({
-        startNodeId,
-        nodes,
-        edges,
-        envVars: envVars || {},
-        threadVars: threadVars || {},
-        threadOutVars: threadOutVars || {},
-        standalone: true, // 使用 standalone 模式
-      });
-      
-      if (!compileResult.success) {
-        // 编译失败，返回错误
-        return {
-          success: false,
-          errors: compileResult.errors,
-        };
-      }
-      
-      // 保存版本（包含编译后的JS代码，带事务保护）
-      const version = await projectManager.saveVersionWithCompile(
-        settings.projectsDirectory,
-        projectId,
-        description,
-        snapshot,
-        compileResult.jsCode!
-      );
-      
+      // 编译器已移除，返回错误
       return {
-        success: true,
-        version,
+        success: false,
+        errors: ['编译功能已移除，请使用不带编译的发布方式'],
       };
     } catch (error) {
       console.error('Failed to publish version with compile:', error);

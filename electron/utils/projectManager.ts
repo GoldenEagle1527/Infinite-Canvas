@@ -49,6 +49,195 @@ export function validateVersionId(versionId: string): boolean {
 }
 
 /**
+ * 生成初始 flow.js 文件内容
+ * 包含完整的运行时 API 和默认 event-start 节点
+ *
+ * 注意：此模板需要与 src/utils/runtimeTemplate.ts 中的运行时 API 保持一致
+ */
+function generateInitialFlowJs(): string {
+  const separator = '═'.repeat(67);
+  
+  return `#!/usr/bin/env node
+"use strict";
+
+// ${separator}
+// 变量池
+// ${separator}
+
+const vars = new Map([]);
+
+// ${separator}
+// 运行时 API
+// ${separator}
+
+// ==================== Runtime API ====================
+// 这些函数提供执行控制、日志和节点生命周期管理功能
+
+// 停止信号标志
+let __stopped__ = false;
+
+// 当前节点上下文（用于 console 日志追踪）
+let __currentNodeId__ = null;
+let __currentNodeName__ = "";
+
+/**
+ * 检查是否收到停止信号
+ * 如果已停止，抛出错误以中断执行
+ */
+function __checkStopped__() {
+  if (__stopped__) {
+    throw new Error("Execution stopped by user");
+  }
+}
+
+/**
+ * 更新当前节点上下文
+ * 用于追踪 console 日志来源
+ * @param {string|null} id - 节点 ID
+ * @param {string} name - 节点名称
+ */
+function __updateConsoleContext__(id, name) {
+  __currentNodeId__ = id;
+  __currentNodeName__ = name || "";
+}
+
+/**
+ * 节点开始执行 hook
+ * 在 IDE 内执行时，外部可注入 __onNodeStart__ 函数
+ * @param {string} id - 节点 ID
+ * @param {string} label - 节点标签
+ */
+async function __nodeStart__(id, label) {
+  if (typeof __onNodeStart__ === "function") {
+    await __onNodeStart__(id, label);
+  }
+}
+
+/**
+ * 节点执行完成 hook
+ * 在 IDE 内执行时，外部可注入 __onNodeComplete__ 函数
+ * @param {string} id - 节点 ID
+ */
+function __nodeComplete__(id) {
+  if (typeof __onNodeComplete__ === "function") {
+    __onNodeComplete__(id);
+  }
+}
+
+/**
+ * 节点执行出错 hook
+ * 在 IDE 内执行时，外部可注入 __onNodeError__ 函数
+ * @param {string} id - 节点 ID
+ */
+function __nodeError__(id) {
+  if (typeof __onNodeError__ === "function") {
+    __onNodeError__(id);
+  }
+}
+
+/**
+ * 节点跳过 hook
+ * 在 IDE 内执行时，外部可注入 __onNodeSkip__ 函数
+ * @param {string} id - 节点 ID
+ */
+function __nodeSkip__(id) {
+  if (typeof __onNodeSkip__ === "function") {
+    __onNodeSkip__(id);
+  }
+}
+
+/**
+ * 日志函数
+ * 在 IDE 内执行时，外部可注入 __onLog__ 函数
+ * 独立运行时 fallback 到 console.log
+ * @param {string} id - 节点 ID
+ * @param {string} label - 节点标签
+ * @param {string} level - 日志级别 (log/warn/error/info)
+ * @param {any} msg - 日志消息
+ * @param {boolean} isSystem - 是否为系统日志
+ */
+function __log__(id, label, level, msg, isSystem = false) {
+  if (typeof __onLog__ === "function") {
+    __onLog__(id, label, level, msg, isSystem);
+  } else {
+    // Fallback: 独立运行时使用 console
+    const prefix = label ? \`[\${label}]\` : \`[Node:\${id}]\`;
+    const timestamp = new Date().toISOString();
+    const logMessage = \`[\${timestamp}] \${prefix} \${msg}\`;
+    
+    switch (level) {
+      case "error":
+        console.error(logMessage);
+        break;
+      case "warn":
+        console.warn(logMessage);
+        break;
+      case "info":
+        console.info(logMessage);
+        break;
+      default:
+        console.log(logMessage);
+    }
+  }
+}
+
+/**
+ * 节点输出函数
+ * 在 IDE 内执行时，外部可注入 __onNodeOutput__ 函数
+ * 独立运行时静默（不输出）
+ * @param {string} id - 节点 ID
+ * @param {any} output - 节点输出数据
+ */
+function __nodeOutput__(id, output) {
+  if (typeof __onNodeOutput__ === "function") {
+    __onNodeOutput__(id, output);
+  }
+  // 独立运行时静默，不做任何操作
+}
+
+// ==================== End Runtime API ====================
+
+// ${separator}
+// 节点函数定义
+// ${separator}
+
+/**
+ * @node 事件开始
+ * @type event-start
+ * @position 100 200
+ */
+function event_start() {}
+
+// ${separator}
+// __main__ 调度函数
+// ${separator}
+
+async function __main__() {
+  __checkStopped__();
+  __updateConsoleContext__("event_start", "事件开始");
+  await __nodeStart__("event_start", "事件开始");
+  __nodeComplete__("event_start");
+  __log__("event_start", "事件开始", "info", "▶ 流程执行开始", true);
+}
+
+// ${separator}
+// 自动执行 & 模块导出
+// ${separator}
+
+if (require.main === module) {
+  __main__().then(() => {
+    console.log("✅ 流程执行完成");
+  }).catch((err) => {
+    console.error("❌ 流程执行失败:", err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { __main__, vars };
+`;
+}
+
+/**
  * 获取默认项目目录
  */
 export function getDefaultProjectsDirectory(): string {
@@ -168,26 +357,11 @@ export async function createProject(
   const metadataPath = path.join(projectPath, 'project.json');
   await fs.writeFile(metadataPath, JSON.stringify(metadata, null, 2), 'utf-8');
   
-  const emptyFlow = {
-    version: '1.0.0',
-    nodes: [],
-    edges: [],
-    globalVariables: [],
-    viewport: { x: 0, y: 0, zoom: 1 },
-    metadata: {
-      name: request.name,
-      createdAt: now,
-      updatedAt: now,
-    },
-    project: {
-      id: projectId,
-      name: request.name,
-      description: request.description,
-    },
-  };
+  // 创建初始 flow.js 文件（包含默认 event-start 节点的可执行 JS 文件）
+  const initialFlowJs = generateInitialFlowJs();
   
-  const flowPath = path.join(projectPath, 'flow.icflow');
-  await fs.writeFile(flowPath, JSON.stringify(emptyFlow, null, 2), 'utf-8');
+  const flowPath = path.join(projectPath, 'flow.js');
+  await fs.writeFile(flowPath, initialFlowJs, 'utf-8');
   
   return metadata;
 }
@@ -201,7 +375,7 @@ export async function readProjectFlow(projectsDir: string, projectId: string): P
   }
   
   const projectPath = path.join(projectsDir, projectId);
-  const flowPath = path.join(projectPath, 'flow.icflow');
+  const flowPath = path.join(projectPath, 'flow.js');
   return await fs.readFile(flowPath, 'utf-8');
 }
 
@@ -218,7 +392,7 @@ export async function saveProjectFlow(
   }
   
   const projectPath = path.join(projectsDir, projectId);
-  const flowPath = path.join(projectPath, 'flow.icflow');
+  const flowPath = path.join(projectPath, 'flow.js');
   const metadataPath = path.join(projectPath, 'project.json');
   
   await fs.writeFile(flowPath, flowData, 'utf-8');
@@ -281,39 +455,22 @@ export async function updateProjectMetadata(
 
 /**
  * 读取项目的参数缓存文件
+ * @deprecated 已废弃 - 不再使用 params-cache.json，将在后续版本中移除
  */
-export async function readParamsCache(projectsDir: string, projectId: string): Promise<string | null> {
-  if (!validateProjectId(projectId)) {
-    throw new Error(`Invalid project ID: ${projectId}`);
-  }
-  
-  const projectPath = path.join(projectsDir, projectId);
-  const cachePath = path.join(projectPath, 'params-cache.json');
-  
-  try {
-    return await fs.readFile(cachePath, 'utf-8');
-  } catch {
-    // 缓存文件不存在或读取失败，返回 null
-    return null;
-  }
+export async function readParamsCache(_projectsDir: string, _projectId: string): Promise<string | null> {
+  return null;
 }
 
 /**
  * 保存项目的参数缓存文件
+ * @deprecated 已废弃 - 不再使用 params-cache.json，将在后续版本中移除
  */
 export async function saveParamsCache(
-  projectsDir: string,
-  projectId: string,
-  cacheData: string
+  _projectsDir: string,
+  _projectId: string,
+  _cacheData: string
 ): Promise<void> {
-  if (!validateProjectId(projectId)) {
-    throw new Error(`Invalid project ID: ${projectId}`);
-  }
-  
-  const projectPath = path.join(projectsDir, projectId);
-  const cachePath = path.join(projectPath, 'params-cache.json');
-  
-  await fs.writeFile(cachePath, cacheData, 'utf-8');
+  // 不再执行任何操作
 }
 
 /**

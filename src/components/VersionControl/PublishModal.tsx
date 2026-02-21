@@ -8,14 +8,19 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * PublishModal - 发布版本模态框（适配新 JS 架构）
+ * 
+ * 变更：
+ * - 直接保存 JS 文件内容作为版本快照
+ * - 移除 environmentVariables/threadVariables 相关逻辑
+ */
 export default function PublishModal({ onClose }: Props) {
   const [description, setDescription] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const nodes = useProjectFlowStore((s) => s.nodes);
-  const edges = useProjectFlowStore((s) => s.edges);
-  const environmentVariables = useProjectFlowStore((s) => s.environmentVariables);
+  const getJsFileContent = useProjectFlowStore((s) => s.getJsFileContent);
   const currentProject = useProjectStore((s) => s.currentProject);
 
   const handlePublish = async () => {
@@ -24,7 +29,7 @@ export default function PublishModal({ onClose }: Props) {
       return;
     }
 
-    if (!currentProject || !window.electronAPI?.publishVersionWithCompile) {
+    if (!currentProject || !window.electronAPI?.publishVersion) {
       setError('无法发布版本：项目未打开或 API 不可用');
       return;
     }
@@ -33,70 +38,18 @@ export default function PublishModal({ onClose }: Props) {
     setError(null);
 
     try {
-      const snapshot = {
-        nodes,
-        edges,
-        environmentVariables,
-      };
+      // 获取当前的 JS 文件内容作为快照
+      const jsFileContent = getJsFileContent();
 
-      // 查找起始节点（event-start）
-      const startNode = nodes.find((n) => n.data.nodeType === 'event-start');
-      if (!startNode) {
-        setError('无法编译：未找到起始节点（事件开始节点）');
-        setIsPublishing(false);
-        return;
-      }
-
-      // 准备编译payload（包含线程变量）
-      const threadVars = (startNode.data.threadVariables || []).reduce((acc: Record<string, any>, tv: any) => {
-        try {
-          acc[tv.name] = JSON.parse(tv.defaultValue);
-        } catch {
-          acc[tv.name] = tv.defaultValue;
-        }
-        return acc;
-      }, {});
-
-      const threadOutVars = (startNode.data.threadOutVars || []).reduce((acc: Record<string, any>, tv: any) => {
-        try {
-          acc[tv.name] = JSON.parse(tv.defaultValue);
-        } catch {
-          acc[tv.name] = tv.defaultValue;
-        }
-        return acc;
-      }, {});
-
-      const compilePayload = {
-        startNodeId: startNode.id,
-        nodes,
-        edges,
-        envVars: environmentVariables.reduce((acc, ev) => {
-          try {
-            acc[ev.name] = JSON.parse(ev.defaultValue);
-          } catch {
-            acc[ev.name] = ev.defaultValue;
-          }
-          return acc;
-        }, {} as Record<string, any>),
-        threadVars,
-        threadOutVars,
-      };
-
-      const snapshotJson = JSON.stringify(snapshot);
-      const result = await window.electronAPI.publishVersionWithCompile(
+      await window.electronAPI.publishVersion(
         currentProject.id,
         description.trim(),
-        snapshotJson,
-        compilePayload
+        jsFileContent
       );
 
-      if (!result.success) {
-        // 编译失败，显示错误
-        const errorMessages = result.errors?.map(e => `${e.nodeName || e.nodeId}: ${e.message}`).join('\n') || '编译失败';
-        setError(`编译失败：\n${errorMessages}`);
-        return;
-      }
-
+      // publishVersion 直接返回 WorkflowVersion 对象
+      // 如果成功，返回版本对象；如果失败，会抛出异常
+      
       // 发布成功，关闭模态框
       onClose();
     } catch (err) {

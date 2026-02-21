@@ -8,9 +8,6 @@ export interface ExecutionContext {
   currentNodeId: string | null;
   status: 'idle' | 'running' | 'completed' | 'error';
   error?: string;
-  // 闪回和目标节点计数器
-  targetNodeHitCounts: Record<string, number>;  // nodeId -> 目标节点被跳转到的次数
-  flashbackJumpCounts: Record<string, number>;  // nodeId -> 闪回已跳转次数
 }
 
 export interface ExecutionLog {

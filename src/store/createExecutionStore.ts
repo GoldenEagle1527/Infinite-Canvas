@@ -30,10 +30,6 @@ export interface ExecutionStore {
   setError: (error: string) => void;
   setCompleted: () => void;
 
-  // 闪回/目标节点计数
-  incrementTargetNodeHit: (nodeId: string) => number;
-  incrementFlashbackJump: (nodeId: string) => number;
-
   // 重置
   resetExecution: () => void;
   clearLogs: () => void;
@@ -50,8 +46,6 @@ function createInitialContext(): ExecutionContext {
     logs: [],
     currentNodeId: null,
     status: "idle",
-    targetNodeHitCounts: {},
-    flashbackJumpCounts: {},
   };
 }
 
@@ -165,8 +159,6 @@ export function createExecutionStore() {
             terminalOutput: newOutput,
           };
         },
-        // 使用 replace: true 强制立即通知所有订阅者，避免批处理延迟
-        true
       );
     },
 
@@ -202,40 +194,6 @@ export function createExecutionStore() {
           currentNodeId: null,
         },
       }));
-    },
-
-    incrementTargetNodeHit: (nodeId) => {
-      let newCount = 0;
-      set((state) => {
-        newCount = (state.context.targetNodeHitCounts[nodeId] ?? 0) + 1;
-        return {
-          context: {
-            ...state.context,
-            targetNodeHitCounts: {
-              ...state.context.targetNodeHitCounts,
-              [nodeId]: newCount,
-            },
-          },
-        };
-      });
-      return newCount;
-    },
-
-    incrementFlashbackJump: (nodeId) => {
-      let newCount = 0;
-      set((state) => {
-        newCount = (state.context.flashbackJumpCounts[nodeId] ?? 0) + 1;
-        return {
-          context: {
-            ...state.context,
-            flashbackJumpCounts: {
-              ...state.context.flashbackJumpCounts,
-              [nodeId]: newCount,
-            },
-          },
-        };
-      });
-      return newCount;
     },
 
     resetExecution: () => {

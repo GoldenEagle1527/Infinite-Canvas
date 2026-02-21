@@ -69,21 +69,13 @@ export default function ExecuteConfigSection({ nodeId, config }: ExecuteConfigSe
     loadProjects();
   }, [currentProjectId]);
 
-  // 从版本数据中提取变量元数据
-  const extractVariableMeta = (version: any) => {
-    return {
-      threadVars: version.threadVarsMeta || [],
-      threadOutVars: version.threadOutVarsMeta || [],
-    };
-  };
-
   // 处理项目选择
   const handleProjectChange = async (projectId: string) => {
     const selectedProject = projectsWithVersions.find(p => p.project.id === projectId);
     if (!selectedProject || selectedProject.versions.length === 0) return;
 
     // 默认选择最新版本
-    const latestVersion = selectedProject.versions.reduce((latest, current) => 
+    const latestVersion = selectedProject.versions.reduce((latest, current) =>
       current.versionNumber > latest.versionNumber ? current : latest
     );
 
@@ -103,9 +95,6 @@ export default function ExecuteConfigSection({ nodeId, config }: ExecuteConfigSe
         throw new Error('找不到编译产物，请重新发布该版本');
       }
 
-      // 提取变量元数据（直接从数据库缓存获取）
-      const { threadVars, threadOutVars } = extractVariableMeta(version);
-
       // 更新 executeConfig
       const newConfig: ExecuteConfig = {
         targetProjectId: project.id,
@@ -113,30 +102,10 @@ export default function ExecuteConfigSection({ nodeId, config }: ExecuteConfigSe
         targetVersionId: version.id,
         targetVersionNumber: version.versionNumber,
         compiledFilePath: compiledPath,
-        remoteThreadVars: threadVars,
-        remoteThreadOutVars: threadOutVars,
       };
-
-      // 同时生成对应的 inputVars 和 outputVars
-      const inputVars = threadVars.map((tv: any, index: number) => ({
-        id: `exec-in-${index}`,
-        name: tv.name,
-        type: tv.type,
-        source: { type: 'manual' as const, value: tv.defaultValue },
-        description: tv.description,
-      }));
-
-      const outputVars = threadOutVars.map((tv: any, index: number) => ({
-        id: `exec-out-${index}`,
-        name: tv.name,
-        type: tv.type,
-        description: tv.description,
-      }));
 
       updateNodeData(nodeId, {
         executeConfig: newConfig,
-        inputVars,
-        outputVars,
       });
     } catch (err) {
       console.error('配置执行节点失败:', err);
@@ -223,41 +192,10 @@ export default function ExecuteConfigSection({ nodeId, config }: ExecuteConfigSe
         </div>
       )}
 
-      {/* 输入变量预览 */}
-      {config?.remoteThreadVars && config.remoteThreadVars.length > 0 && (
-        <div className={styles.variablesPreview}>
-          <div className={styles.previewTitle}>输入变量 ({config.remoteThreadVars.length})</div>
-          <div className={styles.variableList}>
-            {config.remoteThreadVars.map((v, idx) => (
-              <div key={idx} className={styles.variableItem}>
-                <span className={styles.variableName}>{v.name}</span>
-                <span className={styles.variableType}>{v.type}</span>
-                {v.description && <span className={styles.variableDesc}>{v.description}</span>}
-              </div>
-            ))}
-          </div>
-          <div className={styles.hint}>
-            💡 在下方"输入变量"区域可配置每个变量的值来源
-          </div>
-        </div>
-      )}
-
-      {/* 输出变量预览 */}
-      {config?.remoteThreadOutVars && config.remoteThreadOutVars.length > 0 && (
-        <div className={styles.variablesPreview}>
-          <div className={styles.previewTitle}>输出变量 ({config.remoteThreadOutVars.length})</div>
-          <div className={styles.variableList}>
-            {config.remoteThreadOutVars.map((v, idx) => (
-              <div key={idx} className={styles.variableItem}>
-                <span className={styles.variableName}>{v.name}</span>
-                <span className={styles.variableType}>{v.type}</span>
-                {v.description && <span className={styles.variableDesc}>{v.description}</span>}
-              </div>
-            ))}
-          </div>
-          <div className={styles.hint}>
-            💡 下游节点可通过 upstream 方式引用这些输出变量
-          </div>
+      {/* 配置完成提示 */}
+      {config && (
+        <div className={styles.hint}>
+          ✓ 已配置：{config.targetProjectName} v{config.targetVersionNumber}
         </div>
       )}
     </div>

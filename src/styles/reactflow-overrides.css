@@ -231,10 +231,6 @@
   border-top: 3px solid var(--node-define-vars);
 }
 
-.react-flow__node[data-node-type='flashback'] {
-  border-top: 3px solid var(--node-flashback);
-}
-
 .react-flow__node[data-node-type='execute'] {
   border-top: 3px solid #7c3aed;
 }

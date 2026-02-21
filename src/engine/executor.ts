@@ -2,69 +2,26 @@
  * 主执行器 —— Electron IPC 调度器
  *
  * 负责协调整个流程的执行：
- * 1. 查找唯一的 event-start 节点
+ * 1. 获取 JS 文件内容（从 flowStore.jsFileContent）
  * 2. 通过 Electron IPC 在主进程中创建 worker_threads
  * 3. 监听 IPC 消息并更新主线程状态（节点状态、日志、输出等）
+ *
+ * 新架构变化：
+ * - 不再需要编译步骤（JS 文件即最终产物）
+ * - 不再需要构建 envVars/threadVars/threadOutVars（运行时 API 内嵌在 JS 文件中）
+ * - 只需获取 jsFileContent 并通过 IPC 发送给 worker
  */
 
-import type { GlobalVariable, WorkerOutMessage } from '@/types';
+import type { WorkerOutMessage } from '@/types';
 import type { FlowStoreApi } from '@/store/createFlowStore';
 import type { ExecutionStoreApi } from '@/store/createExecutionStore';
 import type { NodeExecutionStatus } from '@/types';
-import { useProjectStore } from '@/store/useProjectStore';
 
 /** 用于清理 IPC 监听器的函数 */
 let cleanupIPCListener: (() => void) | null = null;
 
 /** 用于等待执行完成的 Promise resolver */
 let executionResolver: { resolve: () => void; reject: (error: Error) => void } | null = null;
-
-/**
- * 构建环境变量（从 GlobalVariable[] 解析为 Record<string, any>）
- */
-function buildEnvVars(environmentVariables: GlobalVariable[]): Record<string, any> {
-  const envVars: Record<string, any> = {};
-  for (const gv of environmentVariables) {
-    try {
-      envVars[gv.name] = JSON.parse(gv.defaultValue);
-    } catch {
-      envVars[gv.name] = gv.defaultValue;
-    }
-  }
-  return envVars;
-}
-
-/**
- * 构建线程变量（从 event-start 节点的 threadVariables 解析为 Record<string, any>）
- */
-function buildThreadVars(startNode: any): Record<string, any> {
-  const threadVars: Record<string, any> = {};
-  const variables = startNode.data.threadVariables || [];
-  for (const tv of variables) {
-    try {
-      threadVars[tv.name] = JSON.parse(tv.defaultValue);
-    } catch {
-      threadVars[tv.name] = tv.defaultValue;
-    }
-  }
-  return threadVars;
-}
-
-/**
- * 构建线程输出变量（从 event-start 节点的 threadOutVars 解析为 Record<string, any>）
- */
-function buildThreadOutVars(startNode: any): Record<string, any> {
-  const threadOutVars: Record<string, any> = {};
-  const variables = startNode.data.threadOutVars || [];
-  for (const tv of variables) {
-    try {
-      threadOutVars[tv.name] = JSON.parse(tv.defaultValue);
-    } catch {
-      threadOutVars[tv.name] = tv.defaultValue;
-    }
-  }
-  return threadOutVars;
-}
 
 /**
  * 处理 Worker 发回的消息，更新主线程 Store 状态
@@ -74,19 +31,16 @@ function handleWorkerMessage(
   flowStoreApi: FlowStoreApi,
   executionStoreApi: ExecutionStoreApi,
 ): void {
-  const flowStore = flowStoreApi.getState();
-  const executionStore = executionStoreApi.getState();
-
   switch (msg.type) {
     case 'node-status':
-      flowStore.setNodeExecutionStatus(
+      flowStoreApi.getState().setNodeExecutionStatus(
         msg.nodeId,
         msg.status as NodeExecutionStatus,
       );
       break;
 
     case 'log':
-      executionStore.addLog({
+      executionStoreApi.getState().addLog({
         timestamp: Date.now(),
         nodeId: msg.nodeId || '',
         nodeName: msg.nodeName,
@@ -99,10 +53,8 @@ function handleWorkerMessage(
       break;
 
     case 'node-output':
-      executionStore.setNodeOutput(msg.nodeId, msg.output);
-      // 同步输出变量到节点数据（即使为空也要同步，以清空之前的输出变量）
-      const outputKeys = Object.keys(msg.output);
-      flowStore.syncOutputVariablesWithResult(msg.nodeId, outputKeys);
+      executionStoreApi.getState().setNodeOutput(msg.nodeId, msg.output);
+      // 新架构：不再需要同步输出变量（已移除 inputVars/outputVars）
       break;
 
     case 'completed': {
@@ -121,18 +73,6 @@ function handleWorkerMessage(
       break;
     }
 
-    case 'compile-error': {
-      executionStore.setCompileError(msg.errors);
-      if (executionResolver) {
-        const errorSummary = msg.errors
-          .map((e) => `[${e.nodeName}] ${e.message}`)
-          .join('\n');
-        executionResolver.reject(new Error(`编译失败:\n${errorSummary}`));
-        executionResolver = null;
-      }
-      break;
-    }
-
     default:
       break;
   }
@@ -141,7 +81,7 @@ function handleWorkerMessage(
 /**
  * 执行整个流程（全局执行按钮调用）
  *
- * 查找唯一的 event-start 节点，通过 Electron IPC 创建 worker_threads 执行。
+ * 获取 JS 文件内容，通过 Electron IPC 创建 worker_threads 执行。
  *
  * @param flowStoreApi - 流程 store 实例
  * @param executionStoreApi - 执行状态 store 实例
@@ -159,49 +99,19 @@ export async function executeFlow(
   executionStore.startExecution();
 
   try {
-    // 查找唯一的 event-start 节点
+    // 查找唯一的 event-start 节点（用于生成 threadId）
     const startNode = flowStore.findEventStartNode();
     if (!startNode) {
       throw new Error('未找到"事件开始"节点');
     }
 
-    // 构建环境变量和线程变量
-    const envVars = buildEnvVars(flowStore.environmentVariables);
-    const threadVars = buildThreadVars(startNode);
-    const threadOutVars = buildThreadOutVars(startNode);
-    const { nodes, edges } = flowStore;
-
-    // 获取当前项目信息（用于保存编译产物）
-    const currentProject = useProjectStore.getState().currentProject;
-    const projectId = currentProject?.id;
-    const projectPath = currentProject?.path;
+    // 获取 JS 文件内容
+    const jsCode = flowStore.jsFileContent;
+    if (!jsCode || jsCode.trim() === '') {
+      throw new Error('JS 文件内容为空，请先保存项目');
+    }
 
     const threadId = `thread-${startNode.id}`;
-
-    // 构建线程配置
-    const threadConfig = {
-      threadId,
-      startNodeId: startNode.id,
-      startNodeName: startNode.data.label,
-      nodes: nodes.map(n => ({
-        ...n,
-        data: { ...n.data },
-      })),
-      edges: edges.map(e => ({
-        ...e,
-        data: e.data ? { ...e.data } : undefined,
-      })),
-      envVars,
-      threadVars,
-      threadOutVars,
-    };
-
-    // 添加项目信息到 payload
-    const payload = {
-      threads: [threadConfig],
-      projectId,
-      projectPath,
-    };
 
     // 创建等待 Promise
     const executionPromise = new Promise<void>((resolve, reject) => {
@@ -213,11 +123,14 @@ export async function executeFlow(
       handleWorkerMessage(msg, flowStoreApi, executionStoreApi);
     });
 
-    // 通过 IPC 编译并启动执行
-    const result = await window.electronAPI!.compileAndRun(payload);
+    // 通过 IPC 启动执行
+    const result = await window.electronAPI!.startExecution({
+      jsCode,
+      threadId,
+    });
     
     if (!result.success) {
-      throw new Error('编译或启动执行失败');
+      throw new Error(result.error || '启动执行失败');
     }
 
     // 等待执行完成
@@ -238,9 +151,35 @@ export async function executeFlow(
     }
     executionResolver = null;
     
-    executionStoreApi.getState().setError(
-      error instanceof Error ? error.message : String(error),
-    );
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    
+    // 添加错误日志到终端输出
+    executionStoreApi.getState().addLog({
+      timestamp: Date.now(),
+      nodeId: '',
+      nodeName: 'System',
+      level: 'error',
+      message: `执行失败: ${errorMessage}`,
+      threadId: '',
+      startNodeName: 'Flow',
+      isSystem: true,
+    });
+    
+    // 如果是 Error 对象且有堆栈信息，也输出堆栈
+    if (error instanceof Error && error.stack) {
+      executionStoreApi.getState().addLog({
+        timestamp: Date.now(),
+        nodeId: '',
+        nodeName: 'System',
+        level: 'error',
+        message: `堆栈追踪:\n${error.stack}`,
+        threadId: '',
+        startNodeName: 'Flow',
+        isSystem: true,
+      });
+    }
+    
+    executionStoreApi.getState().setError(errorMessage);
   }
 }
 

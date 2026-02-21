@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState } from "react";
 import ReactFlow, {
   Background,
   Controls,
@@ -8,13 +8,13 @@ import ReactFlow, {
   SelectionMode,
   useReactFlow,
   type Node,
-} from 'reactflow';
-import 'reactflow/dist/style.css';
-import { useProjectFlowStore } from '@/store/ProjectStoreContext';
-import type { NodeData, NodeType } from '@/types';
-import CustomNode from '../Node/CustomNode';
-import CircularMenu from './CircularMenu';
-import styles from './Canvas.module.css';
+} from "reactflow";
+import "reactflow/dist/style.css";
+import { useProjectFlowStore } from "@/store/ProjectStoreContext";
+import type { NodeData, NodeType } from "@/types";
+import CustomNode from "../Node/CustomNode";
+import CircularMenu from "./CircularMenu";
+import styles from "./Canvas.module.css";
 
 /**
  * 注册自定义节点类型
@@ -26,7 +26,7 @@ const nodeTypes = {
 
 /** 默认连线配置 */
 const defaultEdgeOptions = {
-  type: 'smoothstep' as const,
+  type: "smoothstep" as const,
   animated: false,
   style: { strokeWidth: 2 },
 };
@@ -55,7 +55,10 @@ export default function Canvas() {
   const addNode = useProjectFlowStore((s) => s.addNode);
 
   const reactFlowInstance = useReactFlow();
-  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
 
   // 节点点击 -> 选中并可打开设置面板
   const onNodeClick = useCallback(
@@ -90,7 +93,7 @@ export default function Canvas() {
     (event: React.DragEvent) => {
       event.preventDefault();
       const nodeType = event.dataTransfer.getData(
-        'application/reactflow-type',
+        "application/reactflow-type",
       ) as NodeType;
       if (!nodeType) return;
 
@@ -106,19 +109,17 @@ export default function Canvas() {
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
+    event.dataTransfer.dropEffect = "move";
   }, []);
 
   // MiniMap 节点颜色
   const minimapNodeColor = useCallback((node: Node) => {
     const data = node.data as NodeData;
     switch (data.nodeType) {
-      case 'event-start':
-        return 'var(--node-event-start)';
-      case 'flashback':
-        return 'var(--node-flashback)';
+      case "event-start":
+        return "var(--node-event-start)";
       default:
-        return 'var(--node-normal)';
+        return "var(--node-normal)";
     }
   }, []);
 
@@ -133,9 +134,9 @@ export default function Canvas() {
         onNodeClick={onNodeClick}
         onPaneClick={onPaneClick}
         onPaneContextMenu={(e) => {
-            // Prevent default browser context menu on canvas pane
-            e.preventDefault();
-            setMenuPosition({ x: e.clientX, y: e.clientY });
+          // Prevent default browser context menu on canvas pane
+          e.preventDefault();
+          setMenuPosition({ x: e.clientX, y: e.clientY });
         }}
         onDrop={onDrop}
         onDragOver={onDragOver}
@@ -146,7 +147,7 @@ export default function Canvas() {
         panOnDrag={panOnDrag}
         selectNodesOnDrag
         multiSelectionKeyCode="Shift"
-        deleteKeyCode={['Backspace', 'Delete']}
+        deleteKeyCode={["Backspace", "Delete"]}
         snapToGrid
         snapGrid={snapGrid}
         fitView

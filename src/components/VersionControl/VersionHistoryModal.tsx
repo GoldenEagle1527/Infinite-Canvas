@@ -10,15 +10,22 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * VersionHistoryModal - 版本历史模态框（适配新 JS 架构）
+ * 
+ * 变更：
+ * - 版本还原使用 loadFromJsFile() 加载 JS 文件内容
+ * - 移除对 environmentVariables 的引用
+ */
 export default function VersionHistoryModal({ onClose }: Props) {
-  const [versions, setVersions] = useState<Array<WorkflowVersion & { snapshot?: any }>>([]);
+  const [versions, setVersions] = useState<WorkflowVersion[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [apiPort, setApiPort] = useState(3000);
 
   const currentProject = useProjectStore((s) => s.currentProject);
   const { historyStore } = useProjectStores();
-  const setFlow = useProjectFlowStore((s) => s.setFlow);
+  const loadFromJsFile = useProjectFlowStore((s) => s.loadFromJsFile);
 
   // 加载版本列表
   const loadVersions = async () => {
@@ -58,28 +65,22 @@ export default function VersionHistoryModal({ onClose }: Props) {
   }, []);
 
   // 还原版本
-  const handleRestore = async (version: WorkflowVersion & { snapshot?: any }) => {
-    if (!window.confirm(`确定要还原到版本 ${version.id} 吗？\n\n当前未保存的更改将会丢失。`)) {
+  const handleRestore = async (version: WorkflowVersion) => {
+    if (!window.confirm(`确定要还原到版本 ${version.versionNumber} 吗？\n\n当前未保存的更改将会丢失。`)) {
       return;
     }
 
     try {
-      // 如果没有 snapshot，先加载完整版本数据
-      let snapshot = version.snapshot;
-      if (!snapshot && currentProject && window.electronAPI?.readVersion) {
-        const fullVersion = await window.electronAPI.readVersion(currentProject.id, version.id);
-        snapshot = fullVersion.snapshot;
-      }
-
-      if (!snapshot) {
-        alert('还原失败：无法加载版本快照');
+      // 加载版本的 JS 文件内容
+      const jsFileContent = version.jsFileContent;
+      
+      if (!jsFileContent) {
+        alert('还原失败：版本数据不完整');
         return;
       }
-
-      const { nodes, edges, environmentVariables } = snapshot;
       
-      // 恢复画布状态
-      setFlow(nodes, edges, environmentVariables);
+      // 使用 loadFromJsFile 加载 JS 文件内容
+      loadFromJsFile(jsFileContent);
       
       // 清空历史记录
       historyStore.getState().clearHistory();

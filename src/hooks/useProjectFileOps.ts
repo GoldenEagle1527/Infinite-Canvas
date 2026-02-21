@@ -5,7 +5,7 @@ import { useTabStore } from '@/store/useTabStore';
 
 /**
  * 项目文件操作 Hook
- * - saveFlow: 保存当前项目
+ * - saveFlow: 保存 jsFileContent 到当前项目
  * - newFlow: 关闭当前项目，返回开始界面
  */
 export function useProjectFileOps() {
@@ -18,12 +18,26 @@ export function useProjectFileOps() {
       return false;
     }
 
-    const { nodes, edges, environmentVariables } = flowStore.getState();
-    const viewport = { x: 0, y: 0, zoom: 1 };
+    const { jsFileContent } = flowStore.getState();
     
-    const success = await useProjectStore.getState().saveCurrentProject(
-      nodes, edges, environmentVariables, viewport
-    );
+    if (!window.electronAPI?.saveProject) {
+      console.warn('Electron API not available');
+      return false;
+    }
+    
+    const success = await window.electronAPI.saveProject(currentProject.id, jsFileContent);
+    
+    if (success) {
+      const now = new Date().toISOString();
+      useProjectStore.setState((state) => ({
+        currentProject: state.currentProject
+          ? { ...state.currentProject, updatedAt: now }
+          : null,
+        projects: state.projects.map((p) =>
+          p.id === currentProject.id ? { ...p, updatedAt: now } : p
+        ),
+      }));
+    }
     
     return success;
   }, [flowStore]);

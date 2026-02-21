@@ -1,13 +1,8 @@
 import { useProjectFlowStore } from '@/store/ProjectStoreContext';
 import type { NodeType } from '@/types';
 import NodeNameSection from './NodeNameSection';
-import InputVarsSection from './InputVarsSection';
-import OutputVarsSection from './OutputVarsSection';
 import CodeEditorSection from './CodeEditorSection';
-import FlashbackSection from './FlashbackSection';
 import ExecuteConfigSection from './ExecuteConfigSection';
-import ThreadVariablesSection from './ThreadVariablesSection';
-import ThreadOutVarsSection from './ThreadOutVarsSection';
 import styles from './SettingsPanel.module.css';
 
 /** 节点类型的中文标签 */
@@ -15,8 +10,6 @@ function getNodeTypeLabel(nodeType: NodeType): string {
   switch (nodeType) {
     case 'event-start':
       return '事件开始';
-    case 'flashback':
-      return '闪回';
     case 'execute':
       return '执行画布';
     case 'normal':
@@ -26,6 +19,14 @@ function getNodeTypeLabel(nodeType: NodeType): string {
   }
 }
 
+/**
+ * SettingsPanel - 节点设置面板（适配新 JS 架构）
+ * 
+ * 简化逻辑：
+ * - event-start 节点：仅显示节点名称
+ * - normal 节点：节点名称 + 代码编辑器
+ * - execute 节点：节点名称 + 执行配置
+ */
 export default function SettingsPanel() {
   const selectedNodeId = useProjectFlowStore((s) => s.selectedNodeId);
   const nodes = useProjectFlowStore((s) => s.nodes);
@@ -60,36 +61,25 @@ export default function SettingsPanel() {
             <NodeNameSection nodeId={selectedNode.id} label={selectedNode.data.label} />
 
             {/* 根据节点类型渲染不同内容 */}
-            {selectedNode.data.nodeType === 'flashback' ? (
-              <FlashbackSection
-                nodeId={selectedNode.id}
-                config={selectedNode.data.flashbackConfig}
-              />
-            ) : selectedNode.data.nodeType === 'event-start' ? (
-              <>
-                <ThreadVariablesSection nodeId={selectedNode.id} />
-                <ThreadOutVarsSection nodeId={selectedNode.id} />
-              </>
+            {selectedNode.data.nodeType === 'event-start' ? (
+              // event-start 节点：只显示名称（函数体为空）
+              <div className={styles.section}>
+                <p className={styles.helpText}>
+                  事件开始节点是执行流程的入口点，无需编写代码。
+                </p>
+              </div>
             ) : selectedNode.data.nodeType === 'execute' ? (
-              /* execute 节点：执行配置 → 输入变量映射 → 输出变量展示 */
-              <>
-                <ExecuteConfigSection
-                  nodeId={selectedNode.id}
-                  config={selectedNode.data.executeConfig}
-                />
-                <InputVarsSection nodeId={selectedNode.id} />
-                <OutputVarsSection nodeId={selectedNode.id} />
-              </>
+              // execute 节点：执行配置
+              <ExecuteConfigSection
+                nodeId={selectedNode.id}
+                config={selectedNode.data.executeConfig}
+              />
             ) : (
-              /* normal 节点：输入变量 → 代码 → 输出变量 */
-              <>
-                <InputVarsSection nodeId={selectedNode.id} />
-                <CodeEditorSection
-                  nodeId={selectedNode.id}
-                  code={selectedNode.data.code}
-                />
-                <OutputVarsSection nodeId={selectedNode.id} />
-              </>
+              // normal 节点：代码编辑器
+              <CodeEditorSection
+                nodeId={selectedNode.id}
+                code={selectedNode.data.code}
+              />
             )}
           </div>
         </>

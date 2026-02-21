@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import { useProjectStores, useProjectExecutionStore } from '@/store/ProjectStoreContext';
 import { executeFlow, stopFlow } from '@/engine/executor';
-import GlobalVariablesPanel from '@/components/GlobalVariables/GlobalVariablesPanel';
 import { ExecutionLog } from '@/components/ExecutionControls/ExecutionLog';
 import PublishModal from '@/components/VersionControl/PublishModal';
 import VersionHistoryModal from '@/components/VersionControl/VersionHistoryModal';
 import styles from './FloatingMenu.module.css';
 
+/**
+ * FloatingMenu - 浮动工具栏（适配新 JS 架构）
+ * 
+ * 变更：
+ * - 移除全局变量按钮（VarsPanel 现在常驻显示在左侧）
+ */
 export default function FloatingMenu() {
-  const [showGlobalVars, setShowGlobalVars] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [showPublish, setShowPublish] = useState(false);
   
@@ -26,14 +30,6 @@ export default function FloatingMenu() {
   return (
     <>
       <div className={styles.container}>
-        <button
-          className={`${styles.menuItem} ${showGlobalVars ? styles.active : ''}`}
-          onClick={() => setShowGlobalVars(true)}
-          data-tooltip="环境变量"
-        >
-          <span className={styles.icon}>𝑥</span>
-        </button>
-
         <button
           className={`${styles.menuItem} ${showVersionHistory ? styles.active : ''}`}
           onClick={() => setShowVersionHistory(true)}
@@ -62,10 +58,6 @@ export default function FloatingMenu() {
           </span>
         </button>
       </div>
-
-      {showGlobalVars && (
-        <GlobalVariablesPanel onClose={() => setShowGlobalVars(false)} />
-      )}
 
       {showVersionHistory && (
         <VersionHistoryModal onClose={() => setShowVersionHistory(false)} />

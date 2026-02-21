@@ -455,6 +455,86 @@ export function generateSleepTemplate(): string {
 }
 
 /**
+ * 生成计数循环模板代码（For Loop）
+ * 包含 loop（循环体）和 done（结束循环）两个输出端口
+ */
+export function generateForLoopTemplate(): string {
+  return `async function main(start = 0, end = 10, step = 1) {
+  // 计数循环：通过 threadVars 追踪当前迭代位置
+  // start: 起始值, end: 结束值, step: 步长
+  
+  const current = threadVars.loopIndex ?? start;
+  
+  if (current < end) {
+    // 更新循环计数器
+    setVar('loopIndex', current + step);
+    
+    return {
+      index: current,
+      __port__: 'loop',
+      __ports__: [
+        { id: 'loop', label: '循环体' },
+        { id: 'done', label: '结束循环' }
+      ]
+    };
+  } else {
+    // 循环结束，重置计数器
+    setVar('loopIndex', start);
+    
+    return {
+      totalIterations: Math.ceil((end - start) / step),
+      __port__: 'done',
+      __ports__: [
+        { id: 'loop', label: '循环体' },
+        { id: 'done', label: '结束循环' }
+      ]
+    };
+  }
+}`;
+}
+
+/**
+ * 生成条件循环模板代码（While Loop）
+ * 包含 loop（循环体）和 done（结束循环）两个输出端口
+ */
+export function generateWhileLoopTemplate(): string {
+  return `async function main(maxIterations = 100) {
+  // 条件循环：通过 threadVars 追踪循环状态
+  // maxIterations: 最大迭代次数，防止无限循环
+  
+  const iteration = threadVars.whileIteration ?? 0;
+  const shouldContinue = true; // 修改此条件来控制循环
+  
+  if (shouldContinue && iteration < maxIterations) {
+    // 更新迭代计数器
+    setVar('whileIteration', iteration + 1);
+    
+    return {
+      iteration: iteration,
+      __port__: 'loop',
+      __ports__: [
+        { id: 'loop', label: '循环体' },
+        { id: 'done', label: '结束循环' }
+      ]
+    };
+  } else {
+    // 循环结束，重置计数器
+    setVar('whileIteration', 0);
+    
+    return {
+      totalIterations: iteration,
+      reason: iteration >= maxIterations ? '达到最大迭代次数' : '条件不满足',
+      __port__: 'done',
+      __ports__: [
+        { id: 'loop', label: '循环体' },
+        { id: 'done', label: '结束循环' }
+      ]
+    };
+  }
+}`;
+}
+
+/**
  * 从代码中解析动态端口声明
  *
  * 解析 return 语句中的 __ports__ 字段，格式如：

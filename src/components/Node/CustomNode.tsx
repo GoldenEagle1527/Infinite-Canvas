@@ -1,7 +1,6 @@
 import { memo, useMemo } from 'react';
 import { NodeProps, Handle, Position } from 'reactflow';
 import type { NodeData, NodeType } from '@/types';
-import { calculateNodeWidth } from '@/utils/nodeUtils';
 import styles from './CustomNode.module.css';
 
 /**
@@ -11,8 +10,6 @@ function getTypeIcon(nodeType: NodeType): string {
   switch (nodeType) {
     case 'event-start':
       return '▶';
-    case 'flashback':
-      return '⚡';
     case 'execute':
       return '📦';
     case 'normal':
@@ -34,9 +31,14 @@ const CustomNode = memo(({ data, selected }: NodeProps<NodeData>) => {
 
   // 所有右侧端口：主出口 + 动态端口
   const rightPorts = useMemo(() => {
-    const ports = [{ id: 'default', label: '默认' }];
+    const ports: Array<{ id: string; label: string }> = [{ id: 'default', label: '默认' }];
     if (data.dynamicPorts && data.dynamicPorts.length > 0) {
-      ports.push(...data.dynamicPorts);
+      // 确保每个动态端口都有 label
+      const dynamicPortsWithLabels = data.dynamicPorts.map(port => ({
+        id: port.id,
+        label: port.label ?? port.id
+      }));
+      ports.push(...dynamicPortsWithLabels);
     }
     return ports;
   }, [data.dynamicPorts]);
@@ -90,7 +92,7 @@ const CustomNode = memo(({ data, selected }: NodeProps<NodeData>) => {
 
         {/* 右侧：输出端口列表 */}
         <div className={styles.rightColumn}>
-          {rightPorts.map((port, index) => (
+          {rightPorts.map((port) => (
             <div key={port.id} className={styles.portItem}>
               <span className={styles.portLabel}>{port.label}</span>
               <Handle

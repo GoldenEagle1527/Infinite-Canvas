@@ -1,5 +1,11 @@
-import type { NodeType, NodeData } from '@/types';
-import { generateMainFunctionTemplate } from './functionParser';
+/**
+ * 节点工具函数（简化版 - 适配新 JS 文件架构）
+ * 
+ * 移除了 inputVars/outputVars/threadVariables 相关的默认数据生成
+ * 现在只提供基础的辅助函数
+ */
+
+import type { NodeType } from '@/types';
 
 /**
  * 根据节点类型返回默认标签名
@@ -8,8 +14,6 @@ export function getDefaultLabel(nodeType: NodeType): string {
   switch (nodeType) {
     case 'event-start':
       return '事件开始';
-    case 'flashback':
-      return '闪回';
     case 'execute':
       return '执行画布';
     case 'normal':
@@ -17,57 +21,6 @@ export function getDefaultLabel(nodeType: NodeType): string {
     default:
       return '未知节点';
   }
-}
-
-/**
- * 创建默认节点数据的工厂函数
- */
-export function createDefaultNodeData(nodeType: NodeType, label?: string): NodeData {
-  const baseData: NodeData = {
-    label: label ?? getDefaultLabel(nodeType),
-    inputVars: [],
-    outputVars: [],
-    code: '',
-    nodeType,
-    executionStatus: 'idle',
-  };
-
-  switch (nodeType) {
-    case 'event-start':
-      // 事件开始节点无输入变量和输出变量，但有线程变量池
-      baseData.threadVariables = [];
-      baseData.threadOutVars = [];
-      break;
-
-    case 'flashback':
-      // 闪回节点，初始化闪回配置
-      baseData.flashbackConfig = {
-        targetSource: { type: 'static', targetNodeId: '' },
-        maxJumps: 10,
-        maxTargetHits: 0,
-      };
-      break;
-
-    case 'execute':
-      // 执行画布节点，初始化空的执行配置
-      baseData.executeConfig = {
-        targetProjectId: '',
-        targetProjectName: '',
-        targetVersionId: '',
-        targetVersionNumber: 0,
-        compiledFilePath: '',
-        remoteThreadVars: [],
-        remoteThreadOutVars: [],
-      };
-      break;
-
-    case 'normal':
-      // 普通节点，使用 main 函数模板
-      baseData.code = generateMainFunctionTemplate();
-      break;
-  }
-
-  return baseData;
 }
 
 /**

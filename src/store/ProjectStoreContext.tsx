@@ -3,14 +3,12 @@ import { useStore } from 'zustand';
 import { createFlowStore, type FlowStore, type FlowStoreApi } from './createFlowStore';
 import { createExecutionStore, type ExecutionStore, type ExecutionStoreApi } from './createExecutionStore';
 import { createHistoryStore, type HistoryStore, type HistoryStoreApi } from './createHistoryStore';
-import { createParamsCacheStore, type ParamsCacheStore, type ParamsCacheStoreApi } from './createParamsCacheStore';
 
 /** 每个项目标签页对应的一组 store 实例 */
 export interface ProjectStores {
   flowStore: FlowStoreApi;
   executionStore: ExecutionStoreApi;
   historyStore: HistoryStoreApi;
-  paramsCacheStore: ParamsCacheStoreApi;
 }
 
 const ProjectStoreContext = createContext<ProjectStores | null>(null);
@@ -34,8 +32,7 @@ export function ProjectStoreProvider({
   const storesRef = useRef<ProjectStores | null>(null);
   
   if (!storesRef.current) {
-    const paramsCacheStore = createParamsCacheStore();
-    const flowStore = createFlowStore(paramsCacheStore);
+    const flowStore = createFlowStore();
     const executionStore = createExecutionStore();
     const historyStore = createHistoryStore();
     
@@ -43,7 +40,6 @@ export function ProjectStoreProvider({
       flowStore,
       executionStore,
       historyStore,
-      paramsCacheStore,
     };
   }
 
@@ -74,10 +70,4 @@ export function useProjectExecutionStore<T>(selector: (state: ExecutionStore) =>
 export function useProjectHistoryStore<T>(selector: (state: HistoryStore) => T): T {
   const { historyStore } = useProjectStores();
   return useStore(historyStore, selector);
-}
-
-/** 使用项目级 ParamsCacheStore */
-export function useProjectParamsCacheStore<T>(selector: (state: ParamsCacheStore) => T): T {
-  const { paramsCacheStore } = useProjectStores();
-  return useStore(paramsCacheStore, selector);
 }

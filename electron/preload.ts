@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getVersionCompiledPath: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:get-compiled-path', projectId, versionId),
   
   // 执行 API
+  startExecution: (payload: { jsCode: string; threadId: string }) => ipcRenderer.invoke('execution:start', payload),
   compileAndRun: (payload: any) => ipcRenderer.invoke('execution:compile-and-run', payload),
   compileOnly: (payload: any) => ipcRenderer.invoke('execution:compile-only', payload),
   compileStandalone: (payload: any) => ipcRenderer.invoke('execution:compile-standalone', payload),

@@ -6,8 +6,8 @@ export function registerFileHandlers() {
   ipcMain.handle('save-flow', async (_event, data: string) => {
     const { filePath } = await dialog.showSaveDialog({
       title: '保存流程',
-      defaultPath: 'untitled.icflow',
-      filters: [{ name: 'Infinite Canvas Flow', extensions: ['icflow'] }],
+      defaultPath: 'flow.js',
+      filters: [{ name: 'JavaScript Flow', extensions: ['js'] }],
     });
     if (filePath) {
       await fs.writeFile(filePath, data, 'utf-8');
@@ -20,7 +20,7 @@ export function registerFileHandlers() {
   ipcMain.handle('load-flow', async () => {
     const { filePaths } = await dialog.showOpenDialog({
       title: '打开流程',
-      filters: [{ name: 'Infinite Canvas Flow', extensions: ['icflow'] }],
+      filters: [{ name: 'JavaScript Flow', extensions: ['js'] }],
       properties: ['openFile'],
     });
     if (filePaths.length > 0) {

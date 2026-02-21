@@ -3,9 +3,9 @@ import { ReactFlowProvider } from 'reactflow';
 import { ProjectStoreProvider, useProjectStores } from '@/store/ProjectStoreContext';
 import { useKeyboard } from '@/hooks/useKeyboard';
 import { useAutoSave } from '@/hooks/useAutoSave';
-import { deserializeFlow } from '@/utils/serialization';
 import Canvas from '@/components/Canvas/Canvas';
 import SettingsPanel from '@/components/SettingsPanel/SettingsPanel';
+import VarsPanel from '@/components/VarsPanel/VarsPanel';
 import FloatingMenu from '@/components/FloatingMenu/FloatingMenu';
 import styles from './ProjectCanvas.module.css';
 
@@ -25,42 +25,39 @@ export default function ProjectCanvas({ projectId }: ProjectCanvasProps) {
  * 内部组件，在 ProjectStoreProvider 内部，可以使用项目级 hooks
  */
 function ProjectCanvasInner({ projectId }: { projectId: string }) {
-  const { flowStore, historyStore, paramsCacheStore } = useProjectStores();
+  const { flowStore, historyStore } = useProjectStores();
   
   // 加载项目数据
   useEffect(() => {
     const loadProjectData = async () => {
-      if (!window.electronAPI?.openProject) return;
+      console.log('[ProjectCanvas] 开始加载项目:', projectId);
+      
+      if (!window.electronAPI?.openProject) {
+        console.error('[ProjectCanvas] electronAPI.openProject 不可用');
+        return;
+      }
       
       try {
-        const projectData = await window.electronAPI.openProject(projectId);
-        if (projectData) {
-          const doc = deserializeFlow(projectData);
-          flowStore.getState().setFlow(doc.nodes, doc.edges, doc.environmentVariables);
+        console.log('[ProjectCanvas] 调用 openProject...');
+        const jsContent = await window.electronAPI.openProject(projectId);
+        console.log('[ProjectCanvas] openProject 返回:', jsContent ? `${jsContent.length} 字符` : 'null');
+        
+        if (jsContent) {
+          console.log('[ProjectCanvas] 调用 loadFromJsFile...');
+          // 使用 loadFromJsFile 加载 JS 文件内容
+          flowStore.getState().loadFromJsFile(jsContent);
           historyStore.getState().clearHistory();
-          
-          // 加载参数缓存
-          if (window.electronAPI?.readParamsCache) {
-            try {
-              const cacheJson = await window.electronAPI.readParamsCache(projectId);
-              if (cacheJson) {
-                paramsCacheStore.getState().loadFromJson(cacheJson);
-              } else {
-                paramsCacheStore.getState().clearCache();
-              }
-            } catch (error) {
-              console.warn('Failed to load params cache:', error);
-              paramsCacheStore.getState().clearCache();
-            }
-          }
+          console.log('[ProjectCanvas] 加载完成');
+        } else {
+          console.warn('[ProjectCanvas] jsContent 为空');
         }
       } catch (error) {
-        console.error('Failed to load project data:', error);
+        console.error('[ProjectCanvas] 加载项目数据失败:', error);
       }
     };
     
     void loadProjectData();
-  }, [projectId, flowStore, historyStore, paramsCacheStore]); // 依赖 projectId
+  }, [projectId, flowStore, historyStore]);
   
   // 这些 hooks 现在会从 ProjectStoreContext 获取 store
   useKeyboard();
@@ -69,6 +66,7 @@ function ProjectCanvasInner({ projectId }: { projectId: string }) {
   return (
     <ReactFlowProvider>
       <div className={styles.projectCanvas}>
+        <VarsPanel />
         <div className={styles.canvasArea}>
           <Canvas />
           <FloatingMenu />

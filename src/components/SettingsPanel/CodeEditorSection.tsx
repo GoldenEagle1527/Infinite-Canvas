@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
 import type * as monacoEditor from 'monaco-editor';
 import { useThemeStore } from '@/store/useThemeStore';
-import { useProjectFlowStore, useProjectStores } from '@/store/ProjectStoreContext';
-import { parseMainFunction, generateMainFunctionTemplate, generatePortRoutingTemplate, generateSleepTemplate, parseReturnKeys, parseDynamicPorts } from '@/utils/functionParser';
-import type { VariableType, GlobalVariable, ThreadVariable, ThreadOutVariable } from '@/types';
+import { useProjectFlowStore } from '@/store/ProjectStoreContext';
+import ConfirmDialog from '@/components/StartScreen/ConfirmDialog';
 import styles from './SettingsPanel.module.css';
 
 /**
@@ -36,109 +35,74 @@ interface Props {
 }
 
 /**
- * 将 VariableType 映射为 TypeScript/JavaScript 类型字符串
+ * 根据 vars 数组生成类型声明字符串（用于 Monaco IntelliSense）
  */
-function variableTypeToTsType(type: VariableType): string {
-  switch (type) {
-    case 'number':  return 'number';
-    case 'boolean': return 'boolean';
-    case 'string':  return 'string';
-    case 'array':   return 'any[]';
-    case 'object':  return 'Record<string, any>';
-    case 'map':     return 'Map<any, any>';
-    case 'set':     return 'Set<any>';
-    default:        return 'any';
-  }
-}
-
-/**
- * 根据环境变量列表、线程变量列表和线程输出变量列表生成沙箱 API 的类型声明字符串
- */
-function buildSandboxDts(
-  environmentVariables: GlobalVariable[],
-  threadVariables: ThreadVariable[],
-  threadOutVariables: ThreadOutVariable[]
-): string {
-  const envProps = environmentVariables
-    .map((gv) => `  readonly ${gv.name}: ${variableTypeToTsType(gv.type)};`)
-    .join('\n');
-
-  const threadVarProps = threadVariables
-    .map((tv) => `  readonly ${tv.name}: ${variableTypeToTsType(tv.type)};`)
-    .join('\n');
-
-  const threadOutVarProps = threadOutVariables
-    .map((tv) => `  readonly ${tv.name}: ${variableTypeToTsType(tv.type)};`)
+function buildVarsDts(vars: Array<{ key: string; value: any }>): string {
+  // 生成每个 var 的类型提示
+  const varDescriptions = vars
+    .map((v) => {
+      let tsType = 'any';
+      const val = v.value;
+      if (typeof val === 'number') tsType = 'number';
+      else if (typeof val === 'boolean') tsType = 'boolean';
+      else if (typeof val === 'string') tsType = 'string';
+      else if (Array.isArray(val)) tsType = 'any[]';
+      else if (val && typeof val === 'object') tsType = 'Record<string, any>';
+      
+      return `  /** 变量: ${v.key} (${tsType}) */`;
+    })
     .join('\n');
 
   return [
+    '/** 全局变量 Map */',
+    'declare const vars: {',
+    '  /** 获取变量值 */',
+    '  get(key: string): any;',
+    '  /** 设置变量值 */',
+    '  set(key: string, value: any): void;',
+    '  /** 检查变量是否存在 */',
+    '  has(key: string): boolean;',
+    '  /** 删除变量 */',
+    '  delete(key: string): boolean;',
+    '  /** 清空所有变量 */',
+    '  clear(): void;',
+    '};',
+    '',
+    varDescriptions,
+    '',
     'declare const console: {',
     '  log(...args: any[]): void;',
     '  warn(...args: any[]): void;',
     '  error(...args: any[]): void;',
     '  info(...args: any[]): void;',
     '};',
-    '',
-    '/** 环境变量（只读） */',
-    'declare const env: {',
-    envProps,
-    '};',
-    '',
-    '/** 线程变量池（通过 threadVars.xxx 读取） */',
-    'declare const threadVars: {',
-    threadVarProps,
-    '};',
-    '',
-    '/** 更新线程变量 */',
-    'declare function setVar(name: string, value: any): void;',
-    '',
-    '/** 线程输出变量池（通过 outVars.xxx 读取） */',
-    'declare const outVars: {',
-    threadOutVarProps,
-    '};',
-    '',
-    '/** 更新线程输出变量 */',
-    'declare function setOutVar(name: string, value: any): void;',
-    '',
   ].join('\n');
 }
 
+/**
+ * CodeEditorSection - 代码编辑器（适配新 JS 架构）
+ * 
+ * 核心变更：
+ * - 移除 inputVars/outputVars 的解析和同步
+ * - 提供 vars.get() 和 vars.set() 的智能提示
+ * - 调用 flowStore.updateNodeData() 来触发 JS 文件更新
+ */
 export default function CodeEditorSection({ nodeId, code }: Props) {
   const { mode } = useThemeStore();
   const updateNodeData = useProjectFlowStore((s) => s.updateNodeData);
-  const flowStore = useProjectStores().flowStore;
-  const paramsCacheStore = useProjectStores().paramsCacheStore;
-  const node = useProjectFlowStore((s) => s.nodes.find((n) => n.id === nodeId));
-  const environmentVariables = useProjectFlowStore((s) => s.environmentVariables);
-
-  // 获取 event-start 节点的线程变量（因为现在只有一个全局 event-start）
-  const ownerThreadVariables = useProjectFlowStore(
-    useCallback(
-      (s) => {
-        const eventStart = s.findEventStartNode();
-        return eventStart?.data.threadVariables ?? [];
-      },
-      [],
-    ),
-  );
-
-  // 获取 event-start 节点的线程输出变量
-  const ownerThreadOutVariables = useProjectFlowStore(
-    useCallback(
-      (s) => {
-        const eventStart = s.findEventStartNode();
-        return eventStart?.data.threadOutVars ?? [];
-      },
-      [],
-    ),
-  );
+  const flushNodeCodeToFile = useProjectFlowStore((s) => s.flushNodeCodeToFile);
+  const vars = useProjectFlowStore((s) => s.vars);
 
   const [monaco, setMonaco] = useState<Monaco | null>(null);
   const editorRef = useRef<monacoEditor.editor.IStandaloneCodeEditor | null>(null);
   const overflowDomRef = useRef<HTMLDivElement>(getOrCreateOverflowContainer());
   
-  // 解析错误状态
-  const [parseError, setParseError] = useState<string | null>(null);
+  // 确认对话框状态
+  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+  const [pendingTemplate, setPendingTemplate] = useState<{
+    template: string;
+    nodeName: string;
+  } | null>(null);
 
   useEffect(() => {
     if (overflowDomRef.current) {
@@ -147,66 +111,26 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     }
   }, [mode]);
 
-  // 防抖解析 - 代码变化时解析main函数并同步变量
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (!code) {
-        setParseError('代码为空');
-        return;
-      }
-      
-      const signature = parseMainFunction(code);
-      
-      if (!signature.isValid) {
-        setParseError(signature.error || '解析失败');
-      } else {
-        setParseError(null);
-        updateNodeData(nodeId, { functionSignature: signature });
-        flowStore.getState().syncInputVariablesWithSignature(nodeId, signature.parameters);
-        
-        // 解析返回值键并同步输出变量（即使为空也要同步，以清空之前的输出变量）
-        const returnKeys = parseReturnKeys(code, flowStore.getState().environmentVariables, signature.parameters);
-        flowStore.getState().syncOutputVariablesWithResult(nodeId, returnKeys);
 
-        // 解析动态端口并同步到节点数据
-        const dynamicPorts = parseDynamicPorts(code);
-        updateNodeData(nodeId, { dynamicPorts });
-
-        const currentNode = flowStore.getState().nodes.find((n) => n.id === nodeId);
-        if (currentNode) {
-          paramsCacheStore.getState().setNodeCache(nodeId, {
-            nodeId,
-            label: currentNode.data.label,
-            inputParams: signature.parameters,
-            outputKeys: returnKeys,
-            functionSignature: signature,
-          });
-        }
-      }
-    }, 500);
-    
-    return () => clearTimeout(timer);
-  }, [code, nodeId, updateNodeData]);
-
-  // 动态注入沙箱 API 的类型声明到 Monaco
+  // 动态注入 vars API 的类型声明到 Monaco
   const extraLibDisposableRef = useRef<{ dispose: () => void } | null>(null);
   useEffect(() => {
     if (!monaco) return;
 
     extraLibDisposableRef.current?.dispose();
 
-    const dts = buildSandboxDts(environmentVariables, ownerThreadVariables, ownerThreadOutVariables);
+    const dts = buildVarsDts(vars);
     extraLibDisposableRef.current =
       monaco.languages.typescript.javascriptDefaults.addExtraLib(
         dts,
-        'ts:sandbox-globals.d.ts',
+        'ts:vars-globals.d.ts',
       );
 
     return () => {
       extraLibDisposableRef.current?.dispose();
       extraLibDisposableRef.current = null;
     };
-  }, [monaco, environmentVariables, ownerThreadVariables, ownerThreadOutVariables]);
+  }, [monaco, vars]);
 
   const handleChange = useCallback(
     (value: string | undefined) => {
@@ -215,11 +139,22 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     [nodeId, updateNodeData],
   );
 
+  // 保存 flushNodeCodeToFile 的最新引用，避免 onDidBlurEditorWidget 闭包过期
+  const flushRef = useRef(flushNodeCodeToFile);
+  flushRef.current = flushNodeCodeToFile;
+  const nodeIdRef = useRef(nodeId);
+  nodeIdRef.current = nodeId;
+
   const handleEditorMount = useCallback(
     (editor: monacoEditor.editor.IStandaloneCodeEditor, monacoInstance: Monaco) => {
       editorRef.current = editor;
       setMonaco(monacoInstance);
-      
+
+      // 编辑器失去焦点时，将代码同步到 JS 文件
+      editor.onDidBlurEditorText(() => {
+        flushRef.current(nodeIdRef.current);
+      });
+
       editor.addAction({
         id: 'format-document',
         label: '格式化文档',
@@ -233,32 +168,117 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     },
     [],
   );
-  
-  const handleInsertTemplate = useCallback((templateType: 'basic' | 'port-routing' | 'sleep') => {
+
+  const handleInsertTemplate = useCallback((templateType: 'basic' | 'port-routing' | 'sleep' | 'for-loop' | 'while-loop') => {
     let template: string;
+    let nodeName: string;
+
     if (templateType === 'port-routing') {
-      template = generatePortRoutingTemplate();
+      template = `  // 端口路由示例
+  const __ports__ = ["success", "fail"];
+  
+  const condition = vars.get("someCondition");
+  
+  if (condition) {
+    return { __port__: "success" };
+  } else {
+    return { __port__: "fail" };
+  }`;
+      nodeName = '端口路由';
     } else if (templateType === 'sleep') {
-      template = generateSleepTemplate();
+      template = `  // 等待指定时间（毫秒）
+  const delay = vars.get("delay") || 1000;
+  await new Promise(resolve => setTimeout(resolve, delay));
+  
+  console.log(\`已等待 \${delay}ms\`);`;
+      nodeName = '睡眠';
+    } else if (templateType === 'for-loop') {
+      template = `  // 计数循环示例
+  const __ports__ = ["loop", "exit"];
+  
+  let counter = vars.get("counter") || 0;
+  const maxCount = vars.get("maxCount") || 10;
+  
+  if (counter < maxCount) {
+    vars.set("counter", counter + 1);
+    console.log(\`循环次数: \${counter + 1}\`);
+    return { __port__: "loop" };
+  } else {
+    vars.set("counter", 0); // 重置计数器
+    console.log("循环结束");
+    return { __port__: "exit" };
+  }`;
+      nodeName = '计数循环';
+    } else if (templateType === 'while-loop') {
+      template = `  // 条件循环示例
+  const __ports__ = ["loop", "exit"];
+  
+  const condition = vars.get("loopCondition");
+  
+  if (condition) {
+    console.log("继续循环");
+    // 在这里处理逻辑
+    return { __port__: "loop" };
+  } else {
+    console.log("退出循环");
+    return { __port__: "exit" };
+  }`;
+      nodeName = '条件循环';
     } else {
-      template = generateMainFunctionTemplate();
+      template = `  // 在这里编写代码
+  // 读取变量: const value = vars.get("key");
+  // 写入变量: vars.set("key", value);
+  
+  console.log("节点执行");
+  
+  // 返回值示例（可选）:
+  // return { data: "some result" };`;
+      nodeName = '基础模板';
     }
-    updateNodeData(nodeId, { code: template });
-  }, [nodeId, updateNodeData]);
+    
+    // 如果已有代码，显示自定义确认对话框
+    if (code && code.trim().length > 0) {
+      setPendingTemplate({ template, nodeName });
+      setShowConfirmDialog(true);
+    } else {
+      // 没有代码，直接插入
+      updateNodeData(nodeId, { code: template, label: nodeName });
+    }
+  }, [nodeId, updateNodeData, code]);
+
+  // 确认插入模板
+  const handleConfirmInsert = useCallback(() => {
+    if (pendingTemplate) {
+      updateNodeData(nodeId, {
+        code: pendingTemplate.template,
+        label: pendingTemplate.nodeName
+      });
+    }
+    setShowConfirmDialog(false);
+    setPendingTemplate(null);
+  }, [pendingTemplate, nodeId, updateNodeData]);
+
+  // 取消插入模板
+  const handleCancelInsert = useCallback(() => {
+    setShowConfirmDialog(false);
+    setPendingTemplate(null);
+  }, []);
 
   const handleTemplateChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
-    if (value === 'basic' || value === 'port-routing' || value === 'sleep') {
-      handleInsertTemplate(value as 'basic' | 'port-routing' | 'sleep');
+    if (value === 'basic' || value === 'port-routing' || value === 'sleep' || value === 'for-loop' || value === 'while-loop') {
+      handleInsertTemplate(value as 'basic' | 'port-routing' | 'sleep' | 'for-loop' | 'while-loop');
     }
+    // 重置选择器到默认值
     e.target.value = '';
   }, [handleInsertTemplate]);
 
+  // 自定义智能提示
   useEffect(() => {
-    if (!monaco || !node) return;
+    if (!monaco) return;
 
     const disposable = monaco.languages.registerCompletionItemProvider('javascript', {
-      triggerCharacters: ['.'],
+      triggerCharacters: ['.', '"', "'"],
       provideCompletionItems: (
         model: monacoEditor.editor.ITextModel,
         position: monacoEditor.Position,
@@ -276,23 +296,59 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
           wordInfo.endColumn,
         );
 
-        // 1. 环境变量提示 env.xxx
-        if (/(^|[^a-zA-Z0-9_])env\.$/.test(prefix)) {
-          const envVars = flowStore.getState().environmentVariables;
-          envVars.forEach((gv) => {
+        // 1. vars.xxx 成员提示
+        if (/(^|[^a-zA-Z0-9_])vars\.$/.test(prefix)) {
+          const varsMethods = [
+            { name: 'get', detail: 'vars.get(key)', doc: '获取变量值' },
+            { name: 'set', detail: 'vars.set(key, value)', doc: '设置变量值' },
+            { name: 'has', detail: 'vars.has(key)', doc: '检查变量是否存在' },
+            { name: 'delete', detail: 'vars.delete(key)', doc: '删除变量' },
+            { name: 'clear', detail: 'vars.clear()', doc: '清空所有变量' },
+          ];
+          varsMethods.forEach((m) => {
             suggestions.push({
-              label: gv.name,
-              kind: monaco.languages.CompletionItemKind.Variable,
-              insertText: gv.name,
-              detail: `Environment Variable (${gv.type})`,
-              documentation: `Default: ${gv.defaultValue}`,
+              label: m.name,
+              kind: monaco.languages.CompletionItemKind.Method,
+              insertText: m.name,
+              detail: m.detail,
+              documentation: m.doc,
               range,
             });
           });
           return { suggestions };
         }
 
-        // 2. console.xxx 成员提示
+        // 2. vars.get("xxx") - 提示现有变量的 key
+        if (/(^|[^a-zA-Z0-9_])vars\.get\s*\(\s*["']$/.test(prefix)) {
+          vars.forEach((v) => {
+            suggestions.push({
+              label: v.key,
+              kind: monaco.languages.CompletionItemKind.Variable,
+              insertText: v.key,
+              detail: `变量: ${v.key}`,
+              documentation: `当前值: ${JSON.stringify(v.value)}`,
+              range,
+            });
+          });
+          return { suggestions };
+        }
+
+        // 3. vars.set("xxx", ...) - 提示现有变量的 key
+        if (/(^|[^a-zA-Z0-9_])vars\.set\s*\(\s*["']$/.test(prefix)) {
+          vars.forEach((v) => {
+            suggestions.push({
+              label: v.key,
+              kind: monaco.languages.CompletionItemKind.Variable,
+              insertText: v.key,
+              detail: `变量: ${v.key}`,
+              documentation: `当前值: ${JSON.stringify(v.value)}`,
+              range,
+            });
+          });
+          return { suggestions };
+        }
+
+        // 4. console.xxx 成员提示
         if (/(^|[^a-zA-Z0-9_])console\.$/.test(prefix)) {
           const consoleMethods = [
             { name: 'log', detail: 'console.log(...args)', doc: '输出普通日志' },
@@ -313,123 +369,33 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
           return { suggestions };
         }
 
-        // 3. 线程变量提示 threadVars.xxx
-        if (/(^|[^a-zA-Z0-9_])threadVars\.$/.test(prefix)) {
-          ownerThreadVariables.forEach((tv) => {
-            suggestions.push({
-              label: tv.name,
-              kind: monaco.languages.CompletionItemKind.Property,
-              insertText: tv.name,
-              detail: tv.description || `Thread Variable (${tv.type})`,
-              documentation: tv.description || `Default: ${tv.defaultValue}`,
-              range,
-            });
-          });
-          return { suggestions };
-        }
-
-        // 4. 线程输出变量提示 outVars.xxx
-        if (/(^|[^a-zA-Z0-9_])outVars\.$/.test(prefix)) {
-          ownerThreadOutVariables.forEach((tv) => {
-            suggestions.push({
-              label: tv.name,
-              kind: monaco.languages.CompletionItemKind.Property,
-              insertText: tv.name,
-              detail: tv.description || `Thread Output Variable (${tv.type})`,
-              documentation: tv.description || `Default: ${tv.defaultValue}`,
-              range,
-            });
-          });
-          return { suggestions };
-        }
-
-        // 5. Port.xxx 成员提示
-        if (/(^|[^a-zA-Z0-9_])Port\.$/.test(prefix)) {
-          Object.keys(PORT_ENUM).forEach((key) => {
-            const value = PORT_ENUM[key as keyof typeof PORT_ENUM];
-            suggestions.push({
-              label: key,
-              kind: monaco.languages.CompletionItemKind.EnumMember,
-              insertText: key,
-              detail: `"${value}"`,
-              documentation: `输出端口: ${value}`,
-              range,
-            });
-          });
-          return { suggestions };
-        }
-
-        // 6. 根级提示
+        // 5. 根级提示
         if (!prefix.endsWith('.')) {
-          node.data.inputVars?.forEach((iv) => {
-            suggestions.push({
-              label: iv.name,
-              kind: monaco.languages.CompletionItemKind.Variable,
-              insertText: iv.name,
-              detail: iv.description || `Input Variable (${iv.type})`,
-              documentation: iv.description || `Source: ${iv.source.type}`,
-              range,
-            });
-          });
-
           suggestions.push(
             {
-              label: 'Port',
-              kind: monaco.languages.CompletionItemKind.Enum,
-              insertText: 'Port',
-              detail: 'Output Port Enum',
-              documentation: '输出端口枚举，用于端口路由',
-              range,
-            },
-            {
-              label: 'env',
+              label: 'vars',
               kind: monaco.languages.CompletionItemKind.Class,
-              insertText: 'env',
-              detail: 'Environment Variables Object',
-              documentation: '访问环境变量（只读），例如: env.variableName',
+              insertText: 'vars',
+              detail: 'Global Variables Map',
+              documentation: '访问全局变量池，例如: vars.get("key") 或 vars.set("key", value)',
               range,
             },
             {
-              label: 'threadVars',
-              kind: monaco.languages.CompletionItemKind.Class,
-              insertText: 'threadVars',
-              detail: 'Thread Variables Object',
-              documentation: '访问线程变量，例如: threadVars.variableName',
-              range,
-            },
-            {
-              label: 'outVars',
-              kind: monaco.languages.CompletionItemKind.Class,
-              insertText: 'outVars',
-              detail: 'Thread Output Variables Object',
-              documentation: '访问线程输出变量（只读），例如: outVars.result',
-              range,
-            },
-            {
-              label: 'main',
-              kind: monaco.languages.CompletionItemKind.Snippet,
-              insertText: 'async function main(${1:input1} = ${2:""}) {\n\t$0\n\treturn {\n\t\toutput1: value1\n\t};\n}',
-              insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-              detail: 'Async Main Function Template',
-              documentation: '创建async main函数',
-              range,
-            },
-            {
-              label: 'setVar',
+              label: 'vars.get',
               kind: monaco.languages.CompletionItemKind.Function,
-              insertText: 'setVar("${1:name}", ${2:value})',
+              insertText: 'vars.get("${1:key}")',
               insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-              detail: 'Update Thread Variable',
-              documentation: 'setVar(name, value) - 更新线程变量',
+              detail: 'Get Variable Value',
+              documentation: 'vars.get(key) - 获取变量值',
               range,
             },
             {
-              label: 'setOutVar',
+              label: 'vars.set',
               kind: monaco.languages.CompletionItemKind.Function,
-              insertText: 'setOutVar("${1:name}", ${2:value})',
+              insertText: 'vars.set("${1:key}", ${2:value})',
               insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-              detail: 'Update Thread Output Variable',
-              documentation: 'setOutVar(name, value) - 更新线程输出变量',
+              detail: 'Set Variable Value',
+              documentation: 'vars.set(key, value) - 设置变量值',
               range,
             },
             {
@@ -450,35 +416,26 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     return () => {
       disposable.dispose();
     };
-  }, [monaco, node, ownerThreadVariables, ownerThreadOutVariables]);
-
-  const shouldShowTemplateButton = !code || !parseError || parseError === '未找到有效的main函数声明';
+  }, [monaco, vars]);
 
   return (
     <div className={styles.section}>
       <h3 className={styles.sectionTitle}>代码编辑器</h3>
-      
-      {parseError && (
-        <div className={styles.parseError}>
-          <span className={styles.errorIcon}></span>
-          {parseError}
-        </div>
-      )}
 
-      {shouldShowTemplateButton && (
-        <div className={styles.templateSelector}>
-          <select
-            className={styles.templateDropdown}
-            onChange={handleTemplateChange}
-            defaultValue=""
-          >
-            <option value="" disabled>插入代码模板...</option>
-            <option value="basic">插入基础模板</option>
-            <option value="port-routing">插入路由模板</option>
-            <option value="sleep">插入睡眠模板</option>
-          </select>
-        </div>
-      )}
+      <div className={styles.templateSelector}>
+        <select
+          className={styles.select}
+          onChange={handleTemplateChange}
+          value=""
+        >
+          <option value="" disabled>插入模板...</option>
+          <option value="basic">📄 基础模板</option>
+          <option value="port-routing">🔀 端口路由</option>
+          <option value="for-loop">🔄 计数循环</option>
+          <option value="while-loop">🔁 条件循环</option>
+          <option value="sleep">⏱️ 睡眠</option>
+        </select>
+      </div>
 
       <div className={styles.editorContainer}>
         <Editor
@@ -513,9 +470,21 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
         />
       </div>
       <div className={styles.helpText}>
-        <p>支持 await 异步操作。输入 <code>env.</code> 访问环境变量，<code>threadVars.</code> 访问线程变量。</p>
-        <p>使用 <code>Port.TOP_LEFT</code> 等枚举值作为 output 对象的值来指定路由出口。</p>
+        <p>支持 await 异步操作。使用 <code>vars.get("key")</code> 读取变量，<code>vars.set("key", value)</code> 写入变量。</p>
+        <p>使用 <code>__port__</code> 和 <code>__ports__</code> 字段实现动态端口路由。</p>
       </div>
+
+      {/* 自定义确认对话框 */}
+      {showConfirmDialog && pendingTemplate && (
+        <ConfirmDialog
+          title="替换代码确认"
+          message={`当前代码将被替换为"${pendingTemplate.nodeName}"模板。是否继续？`}
+          confirmText="继续"
+          cancelText="取消"
+          onConfirm={handleConfirmInsert}
+          onCancel={handleCancelInsert}
+        />
+      )}
     </div>
   );
 }

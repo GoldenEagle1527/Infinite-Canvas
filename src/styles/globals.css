@@ -53,7 +53,6 @@
   /* 内置节点类型颜色 */
   --node-event-start: #34c759;
   --node-define-vars: #af52de;
-  --node-flashback: #5856d6;
   --node-normal: #8e8e93;
 
   /* 执行状态颜色 */
@@ -112,7 +111,6 @@
   /* 内置节点类型颜色 */
   --node-event-start: #30d158;
   --node-define-vars: #bf5af2;
-  --node-flashback: #5e5ce6;
   --node-normal: #98989d;
 
   /* 执行状态颜色 */

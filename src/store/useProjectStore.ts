@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import type { ProjectMetadata, AppSettings, CreateProjectRequest } from '@/types/project';
-import { serializeFlow } from '@/utils/serialization';
 
 interface ProjectStore {
   // 状态
@@ -21,7 +20,7 @@ interface ProjectStore {
   updateProjectMetadata: (projectId: string, updates: Partial<ProjectMetadata>) => Promise<boolean>;
 
   // 当前项目操作
-  saveCurrentProject: (nodes: any[], edges: any[], environmentVariables: any[], viewport: { x: number; y: number; zoom: number }) => Promise<boolean>;
+  saveCurrentProject: (jsFileContent: string) => Promise<boolean>;
   closeCurrentProject: () => void;
 
   // 设置操作
@@ -158,23 +157,15 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     }
   },
 
-  // 保存当前项目
-  saveCurrentProject: async (nodes, edges, environmentVariables, viewport) => {
+  // 保存当前项目（保存 JS 文件内容）
+  saveCurrentProject: async (jsFileContent) => {
     const { currentProject } = get();
     if (!currentProject || !window.electronAPI?.saveProject) {
       return false;
     }
 
     try {
-      const flowJson = serializeFlow(
-        nodes,
-        edges,
-        environmentVariables,
-        viewport,
-        currentProject.name
-      );
-
-      const success = await window.electronAPI.saveProject(currentProject.id, flowJson);
+      const success = await window.electronAPI.saveProject(currentProject.id, jsFileContent);
       
       if (success) {
         const now = new Date().toISOString();
