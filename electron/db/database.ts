@@ -49,8 +49,8 @@ function initializeMainTables(database: Database.Database): void {
       published_at TEXT NOT NULL,
       compiled_path TEXT,
       snapshot_path TEXT NOT NULL,
-      thread_vars_meta TEXT,
-      thread_out_vars_meta TEXT,
+      input_schema_meta TEXT,
+      output_schema_meta TEXT,
       UNIQUE(project_id, version_number)
     );
 
@@ -295,6 +295,16 @@ export function isDatabaseInitialized(): boolean {
 }
 
 /**
+ * 获取项目存储根目录
+ */
+export function getProjectsDirectory(): string {
+  if (!projectsDir) {
+    throw new Error('Database not initialized');
+  }
+  return projectsDir;
+}
+
+/**
  * 从文件系统迁移已有版本到数据库
  * 在首次初始化数据库时调用
  * 使用批量插入优化性能
@@ -311,7 +321,7 @@ export async function migrateFromFiles(projectsDir: string): Promise<void> {
     INSERT OR IGNORE INTO versions (
       id, project_id, project_name, version_number, description,
       published_at, compiled_path, snapshot_path,
-      thread_vars_meta, thread_out_vars_meta
+      input_schema_meta, output_schema_meta
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   
@@ -327,8 +337,8 @@ export async function migrateFromFiles(projectsDir: string): Promise<void> {
         version.publishedAt,
         version.compiledPath,
         version.snapshotPath,
-        JSON.stringify(version.threadVarsMeta),
-        JSON.stringify(version.threadOutVarsMeta)
+        JSON.stringify(version.inputSchemaMeta),
+        JSON.stringify(version.outputSchemaMeta)
       );
     }
   });
@@ -377,17 +387,17 @@ export async function migrateFromFiles(projectsDir: string): Promise<void> {
           const content = await fsPromises.readFile(versionFilePath, 'utf-8');
           const versionData = JSON.parse(content);
           
-          // 提取线程变量元数据
+          // 提取线程变量元数据（从旧格式迁移到新格式）
           const startNode = versionData.snapshot?.nodes?.find((n: any) => n.data?.nodeType === 'event-start');
           
-          const threadVarsMeta = (startNode?.data?.threadVariables || []).map((tv: any) => ({
+          const inputSchemaMeta = (startNode?.data?.threadVariables || []).map((tv: any) => ({
             name: tv.name,
             type: tv.type,
             defaultValue: tv.defaultValue,
             description: tv.description,
           }));
           
-          const threadOutVarsMeta = (startNode?.data?.threadOutVars || []).map((tv: any) => ({
+          const outputSchemaMeta = (startNode?.data?.threadOutVars || []).map((tv: any) => ({
             name: tv.name,
             type: tv.type,
             defaultValue: tv.defaultValue,
@@ -415,8 +425,8 @@ export async function migrateFromFiles(projectsDir: string): Promise<void> {
             publishedAt: versionData.publishedAt,
             compiledPath: compiledPath,
             snapshotPath: versionFilePath,
-            threadVarsMeta: threadVarsMeta,
-            threadOutVarsMeta: threadOutVarsMeta,
+            inputSchemaMeta: inputSchemaMeta,
+            outputSchemaMeta: outputSchemaMeta,
           });
         } catch (error) {
           console.warn(`Failed to process version file ${file}:`, error);

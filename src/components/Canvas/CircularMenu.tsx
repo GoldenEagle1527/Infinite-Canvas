@@ -12,6 +12,7 @@ interface CircularMenuProps {
 const MENU_ITEMS: { type: NodeType; icon: string; label: string }[] = [
   { type: 'normal', icon: '✨', label: '普通' },
   { type: 'execute', icon: '📦', label: '执行' },
+  { type: 'jump', icon: '🔄', label: '跳转' },
 ];
 
 export default function CircularMenu({ x, y, onClose, onSelect }: CircularMenuProps) {

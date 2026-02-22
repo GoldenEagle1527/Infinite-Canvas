@@ -20,12 +20,15 @@ export function getDownstreamNodes(
   edges: FlowEdge[],
   nodes: FlowNode[],
   sourceHandleId?: string,
+  includeJumpBack: boolean = true,
 ): FlowNode[] {
   // 过滤出从当前节点出发的边
   const outEdges = edges.filter((e) => {
     if (e.source !== nodeId) return false;
     // 如果指定了 sourceHandleId，则只匹配该端点的边
     if (sourceHandleId !== undefined && e.sourceHandle !== sourceHandleId) return false;
+    // 如果不包含跳转回边，则过滤掉 isJumpBack 边
+    if (!includeJumpBack && e.data?.isJumpBack) return false;
     return true;
   });
 
@@ -43,6 +46,8 @@ export function getDownstreamNodes(
 
 /**
  * 检测图中是否存在循环（从指定节点出发的 DFS）
+ *
+ * 注意：跳转回边（isJumpBack）是合法的跳转，不算环，因此在环检测时会被忽略。
  *
  * @param startNodeId - 起始节点 ID
  * @param edges - 所有边
@@ -63,7 +68,8 @@ export function detectCycle(
     recursionStack.add(nodeId);
     path.push(nodeId);
 
-    const downstream = getDownstreamNodes(nodeId, edges, nodes);
+    // 获取下游节点时排除跳转回边（isJumpBack = false）
+    const downstream = getDownstreamNodes(nodeId, edges, nodes, undefined, false);
     for (const next of downstream) {
       if (!visited.has(next.id)) {
         const cycle = dfs(next.id);

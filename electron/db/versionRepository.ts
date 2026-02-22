@@ -12,18 +12,19 @@ export interface VersionRecord {
   published_at: string;
   compiled_path: string | null;
   snapshot_path: string;
-  thread_vars_meta: string | null;
-  thread_out_vars_meta: string | null;
+  input_schema_meta: string | null;
+  output_schema_meta: string | null;
 }
 
 /**
- * 变量元数据
+ * IO 字段元数据
  */
-export interface VariableMeta {
+export interface IOFieldMeta {
   name: string;
   type: string;
-  defaultValue: string;
   description?: string;
+  defaultValue?: string;
+  required?: boolean;
 }
 
 /**
@@ -48,8 +49,8 @@ export function insertVersion(data: {
   publishedAt: string;
   compiledPath: string | null;
   snapshotPath: string;
-  threadVarsMeta: VariableMeta[];
-  threadOutVarsMeta: VariableMeta[];
+  inputSchemaMeta: IOFieldMeta[];
+  outputSchemaMeta: IOFieldMeta[];
 }): DbResult {
   try {
     const db = getDatabase();
@@ -58,7 +59,7 @@ export function insertVersion(data: {
       INSERT INTO versions (
         id, project_id, project_name, version_number, description,
         published_at, compiled_path, snapshot_path,
-        thread_vars_meta, thread_out_vars_meta
+        input_schema_meta, output_schema_meta
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
@@ -71,8 +72,8 @@ export function insertVersion(data: {
       data.publishedAt,
       data.compiledPath,
       data.snapshotPath,
-      JSON.stringify(data.threadVarsMeta),
-      JSON.stringify(data.threadOutVarsMeta)
+      JSON.stringify(data.inputSchemaMeta),
+      JSON.stringify(data.outputSchemaMeta)
     );
     
     return { success: true };
@@ -104,8 +105,8 @@ export function createVersionAtomic(data: {
   publishedAt: string;
   compiledPath: string | null;
   snapshotPath: string;
-  threadVarsMeta: VariableMeta[];
-  threadOutVarsMeta: VariableMeta[];
+  inputSchemaMeta: IOFieldMeta[];
+  outputSchemaMeta: IOFieldMeta[];
 }): DbResult<{ versionId: string; versionNumber: number }> {
   try {
     const db = getDatabase();
@@ -127,7 +128,7 @@ export function createVersionAtomic(data: {
         INSERT INTO versions (
           id, project_id, project_name, version_number, description,
           published_at, compiled_path, snapshot_path,
-          thread_vars_meta, thread_out_vars_meta
+          input_schema_meta, output_schema_meta
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         versionId,
@@ -138,8 +139,8 @@ export function createVersionAtomic(data: {
         data.publishedAt,
         data.compiledPath,
         data.snapshotPath,
-        JSON.stringify(data.threadVarsMeta),
-        JSON.stringify(data.threadOutVarsMeta)
+        JSON.stringify(data.inputSchemaMeta),
+        JSON.stringify(data.outputSchemaMeta)
       );
       
       return { versionId, versionNumber };
@@ -185,8 +186,8 @@ export function listAllProjectsWithVersions(): Array<{
     description: string;
     publishedAt: string;
     compiledPath: string | null;
-    threadVarsMeta: VariableMeta[];
-    threadOutVarsMeta: VariableMeta[];
+    inputSchemaMeta: IOFieldMeta[];
+    outputSchemaMeta: IOFieldMeta[];
   }>;
 }> {
   const db = getDatabase();
@@ -223,8 +224,8 @@ export function listAllProjectsWithVersions(): Array<{
       description: record.description,
       publishedAt: record.published_at,
       compiledPath: record.compiled_path,
-      threadVarsMeta: record.thread_vars_meta ? JSON.parse(record.thread_vars_meta) : [],
-      threadOutVarsMeta: record.thread_out_vars_meta ? JSON.parse(record.thread_out_vars_meta) : [],
+      inputSchemaMeta: record.input_schema_meta ? JSON.parse(record.input_schema_meta) : [],
+      outputSchemaMeta: record.output_schema_meta ? JSON.parse(record.output_schema_meta) : [],
     });
   }
 

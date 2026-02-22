@@ -281,7 +281,7 @@ button {
 /* 通用输入框重置 - 排除 Monaco Editor 内部元素 */
 input:not(.monaco-editor input):not(.monaco-inputbox input):not(
     .find-widget input
-  ),
+  ):not([type="checkbox"]),
 textarea:not(.monaco-editor textarea):not(.monaco-inputbox textarea),
 select:not(.monaco-editor select) {
   font-family: inherit;
@@ -295,6 +295,63 @@ select:not(.monaco-editor select) {
   transition:
     border-color 0.2s ease,
     box-shadow 0.2s ease;
+}
+
+/* ============================================
+   自定义复选框样式 — 全局覆盖
+   ============================================ */
+
+/* 复选框基础样式 */
+input[type="checkbox"]:not(.monaco-editor input):not(.monaco-inputbox input) {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 4px;
+  background-color: var(--bg-primary);
+  cursor: pointer;
+  position: relative;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+/* 复选框悬停状态 */
+input[type="checkbox"]:not(.monaco-editor input):not(.monaco-inputbox input):hover {
+  border-color: var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-color) 5%, var(--bg-primary));
+}
+
+/* 复选框选中状态 */
+input[type="checkbox"]:not(.monaco-editor input):not(.monaco-inputbox input):checked {
+  background-color: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+/* 复选框选中后的对勾图标 */
+input[type="checkbox"]:not(.monaco-editor input):not(.monaco-inputbox input):checked::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 8px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -60%) rotate(45deg);
+}
+
+/* 复选框聚焦状态 */
+input[type="checkbox"]:not(.monaco-editor input):not(.monaco-inputbox input):focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+/* 复选框禁用状态 */
+input[type="checkbox"]:not(.monaco-editor input):not(.monaco-inputbox input):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* 全局覆盖 select 下拉菜单选项样式 - 深色模式适配 */

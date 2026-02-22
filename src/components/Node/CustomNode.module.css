@@ -130,6 +130,23 @@
   opacity: 1 !important;
 }
 
+/* 隐藏的Handle（用于虚拟连线，始终不可见） */
+.hiddenHandle {
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  background: transparent !important;
+  border: none !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+}
+
+.node:hover .hiddenHandle,
+.selected .hiddenHandle {
+  opacity: 0 !important;
+}
+
 /* 端口项 */
 .portItem {
   display: flex;

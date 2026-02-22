@@ -1,14 +1,24 @@
 /**
- * HTTP API 服务器
+ * HTTP + WebSocket API 服务器
  * 
  * 使用 Node.js 原生 http 模块创建服务器，监听 0.0.0.0，
  * 为外部程序提供 HTTP API 接口来调用已发布的工作流版本。
+ * 
+ * WebSocket 端点 /ws 用于向 Dashboard 推送执行状态实时更新。
  */
 
 import http from 'http';
+import { WebSocketServer, WebSocket } from 'ws';
 import { routeRequest } from './workflowRouter';
+import {
+  getRunningRecords,
+} from './executionRecordStore';
+import {
+  getStats,
+} from '../db/executionRepository';
 
 let server: http.Server | null = null;
+let wss: WebSocketServer | null = null;
 let currentPort: number = 3000;
 
 /**
@@ -55,7 +65,168 @@ function setCorsHeaders(res: http.ServerResponse): void {
 }
 
 /**
- * 启动 HTTP API 服务器
+ * 获取当前统计数据快照（合并内存运行中记录和数据库历史统计）
+ */
+export function getCurrentStats(): {
+  total: number;
+  running: number;
+  completed: number;
+  error: number;
+  cancelled: number;
+  byVersion: Array<{
+    versionId: string;
+    projectName: string;
+    versionNumber: number;
+    count: number;
+    running: number;
+  }>;
+} {
+  const dbStats = getStats();
+  const runningRecords = getRunningRecords();
+  const runningCount = runningRecords.length;
+
+  // 按版本统计运行中数量
+  const runningByVersion = new Map<string, { count: number; projectName: string; versionNumber: number }>();
+  for (const record of runningRecords) {
+    const existing = runningByVersion.get(record.versionId);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      runningByVersion.set(record.versionId, {
+        count: 1,
+        projectName: record.projectName,
+        versionNumber: record.versionNumber,
+      });
+    }
+  }
+
+  // 合并统计数据
+  const byVersion = dbStats.byVersion.map(v => ({
+    ...v,
+    running: runningByVersion.get(v.versionId)?.count || 0,
+  }));
+
+  // 添加仅在运行中但不在数据库统计中的版本
+  for (const [versionId, info] of runningByVersion) {
+    if (!byVersion.find(v => v.versionId === versionId)) {
+      byVersion.push({
+        versionId,
+        projectName: info.projectName,
+        versionNumber: info.versionNumber,
+        count: info.count,
+        running: info.count,
+      });
+    }
+  }
+
+  return {
+    total: dbStats.total + runningCount,
+    running: runningCount,
+    completed: dbStats.completed,
+    error: dbStats.error,
+    cancelled: dbStats.cancelled,
+    byVersion,
+  };
+}
+
+/**
+ * 向所有已连接的 WebSocket 客户端广播消息
+ * 
+ * @param type - 消息类型
+ * @param data - 消息数据
+ */
+export function broadcast(type: string, data: any): void {
+  if (!wss) return;
+
+  const message = JSON.stringify({ type, data });
+
+  for (const client of wss.clients) {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(message);
+    }
+  }
+}
+
+/**
+ * 广播执行状态变更，同时附带最新的 stats 快照
+ * 
+ * @param type - 事件类型 (execution:created, execution:completed 等)
+ * @param recordData - 执行记录数据
+ */
+export function broadcastExecutionEvent(type: string, recordData: any): void {
+  // 广播执行事件
+  broadcast(type, recordData);
+
+  // 同时广播最新的 stats 快照
+  const stats = getCurrentStats();
+  broadcast('stats:update', stats);
+}
+
+/**
+ * 处理 WebSocket 客户端发送的请求消息
+ *
+ * 支持的 action：
+ * - get-initial-data: 获取当前运行中的记录和统计信息
+ * - run-workflow: 通过 WebSocket 执行工作流（高并发推荐）
+ */
+async function handleWsMessage(ws: WebSocket, raw: string): Promise<void> {
+  try {
+    const msg = JSON.parse(raw);
+
+    if (msg.action === 'get-initial-data') {
+      // 返回当前运行中的记录和统计信息
+      const running = getRunningRecords();
+      const stats = getCurrentStats();
+
+      ws.send(JSON.stringify({
+        type: 'response',
+        requestId: msg.requestId || null,
+        data: {
+          running,
+          stats,
+        },
+      }));
+    } else if (msg.action === 'run-workflow') {
+      // 通过 WebSocket 执行工作流（高并发推荐）
+      // 复用 HTTP 路由的执行逻辑，长连接避免重复建立/关闭连接
+      const { versionId, input, requestId } = msg;
+
+      if (!versionId) {
+        ws.send(JSON.stringify({
+          type: 'response',
+          requestId: requestId || null,
+          data: {
+            success: false,
+            error: 'Missing required field: versionId',
+          },
+        }));
+        return;
+      }
+
+      // 提取客户端 IP（WebSocket 升级时保留的远端地址）
+      const callerIp = (ws as any)._socket?.remoteAddress || 'ws-client';
+
+      // 复用 HTTP 路由的执行逻辑
+      const result = await routeRequest(
+        'POST',
+        `/api/workflows/${encodeURIComponent(versionId)}/run`,
+        input || {},
+        callerIp,
+      );
+
+      ws.send(JSON.stringify({
+        type: 'response',
+        requestId: requestId || null,
+        data: result.body,
+      }));
+    }
+  } catch (error) {
+    console.error('[WS] Failed to handle message:', error);
+  }
+}
+
+/**
+ * 启动 HTTP + WebSocket API 服务器
  */
 export async function startApiServer(port: number = 3000): Promise<void> {
   if (server) {
@@ -116,6 +287,46 @@ export async function startApiServer(port: number = 3000): Promise<void> {
       }
     });
 
+    // 创建 WebSocket 服务器，附加到 HTTP 服务器
+    wss = new WebSocketServer({ noServer: true });
+
+    wss.on('connection', (ws) => {
+      console.log('[WS] Client connected');
+
+      ws.on('message', (raw) => {
+        handleWsMessage(ws, raw.toString());
+      });
+
+      ws.on('close', () => {
+        console.log('[WS] Client disconnected');
+      });
+
+      ws.on('error', (err) => {
+        console.error('[WS] Client error:', err);
+      });
+    });
+
+    // 处理 HTTP upgrade 请求（WebSocket 握手）
+    server.on('upgrade', (request, socket, head) => {
+      const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+
+      if (url.pathname === '/ws') {
+        wss!.handleUpgrade(request, socket, head, (ws) => {
+          wss!.emit('connection', ws, request);
+        });
+      } else {
+        socket.destroy();
+      }
+    });
+
+    // ========== 设置超时时间为72小时 ==========
+    // 这对于长时间运行的工作流（如大模型生成）至关重要
+    server.timeout = 72 * 60 * 60 * 1000; // 72小时（259200000毫秒）
+    server.requestTimeout = 72 * 60 * 60 * 1000; // 72小时
+    server.headersTimeout = 72 * 60 * 60 * 1000; // 72小时
+    server.keepAliveTimeout = 72 * 60 * 60 * 1000; // 72小时
+    console.log('[API Server] HTTP timeout set to 72 hours for long-running workflows');
+
     server.on('error', (err: NodeJS.ErrnoException) => {
       if (err.code === 'EADDRINUSE') {
         console.error(`[API Server] Port ${port} is already in use`);
@@ -127,7 +338,8 @@ export async function startApiServer(port: number = 3000): Promise<void> {
     });
 
     server.listen(port, '0.0.0.0', () => {
-      console.log(`[API Server] HTTP API server listening on http://0.0.0.0:${port}`);
+      console.log(`[API Server] HTTP + WebSocket server listening on http://0.0.0.0:${port}`);
+      console.log(`[API Server] WebSocket endpoint: ws://0.0.0.0:${port}/ws`);
       console.log(`[API Server] Available endpoints:`);
       console.log(`  GET  http://localhost:${port}/api/health`);
       console.log(`  GET  http://localhost:${port}/api/workflows`);
@@ -137,22 +349,33 @@ export async function startApiServer(port: number = 3000): Promise<void> {
       console.log(`  GET  http://localhost:${port}/api/executions/:id`);
       console.log(`  POST http://localhost:${port}/api/executions/:id/cancel`);
       console.log(`  GET  http://localhost:${port}/api/executions/:id/log`);
+      console.log(`  WS   ws://localhost:${port}/ws`);
+      console.log(`  WS Actions: get-initial-data, run-workflow`);
       resolve();
     });
   });
 }
 
 /**
- * 停止 HTTP API 服务器
+ * 停止 HTTP + WebSocket API 服务器
  */
 export async function stopApiServer(): Promise<void> {
+  // 先关闭 WebSocket 服务器
+  if (wss) {
+    for (const client of wss.clients) {
+      client.close(1001, 'Server shutting down');
+    }
+    wss.close();
+    wss = null;
+  }
+
   if (!server) {
     return;
   }
 
   return new Promise((resolve) => {
     server!.close(() => {
-      console.log('[API Server] HTTP API server stopped');
+      console.log('[API Server] HTTP + WebSocket server stopped');
       server = null;
       resolve();
     });

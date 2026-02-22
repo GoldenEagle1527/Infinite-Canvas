@@ -12,7 +12,8 @@
  */
 
 import { listAllProjectsWithVersions, getVersion } from '../db/versionRepository';
-import type { VariableMeta } from '../db/versionRepository';
+import type { IOFieldMeta } from '../db/versionRepository';
+import { getProjectsDirectory } from '../db/database';
 import {
   createRecord,
   appendLog,
@@ -73,11 +74,19 @@ async function handleListWorkflows(): Promise<{ status: number; body: any }> {
         publishedAt: v.publishedAt,
         hasCompiledFile: !!v.compiledPath,
         inputs: {
-          env: (v.threadVarsMeta || []).length > 0 ? '(see version detail)' : '(none)',
-          threadVars: (v.threadVarsMeta || []).map((m: VariableMeta) => m.name),
+          schema: (v.inputSchemaMeta || []).map((m: IOFieldMeta) => ({
+            name: m.name,
+            type: m.type,
+            description: m.description || '',
+            required: m.required || false,
+          })),
         },
         outputs: {
-          threadOutVars: (v.threadOutVarsMeta || []).map((m: VariableMeta) => m.name),
+          schema: (v.outputSchemaMeta || []).map((m: IOFieldMeta) => ({
+            name: m.name,
+            type: m.type,
+            description: m.description || '',
+          })),
         },
       }))
     );
@@ -108,11 +117,11 @@ async function handleGetWorkflow(versionId: string): Promise<{ status: number; b
       };
     }
 
-    const threadVarsMeta: VariableMeta[] = record.thread_vars_meta
-      ? JSON.parse(record.thread_vars_meta)
+    const inputSchemaMeta: IOFieldMeta[] = record.input_schema_meta
+      ? JSON.parse(record.input_schema_meta)
       : [];
-    const threadOutVarsMeta: VariableMeta[] = record.thread_out_vars_meta
-      ? JSON.parse(record.thread_out_vars_meta)
+    const outputSchemaMeta: IOFieldMeta[] = record.output_schema_meta
+      ? JSON.parse(record.output_schema_meta)
       : [];
 
     return {
@@ -126,19 +135,20 @@ async function handleGetWorkflow(versionId: string): Promise<{ status: number; b
         publishedAt: record.published_at,
         hasCompiledFile: !!record.compiled_path,
         inputs: {
-          threadVars: threadVarsMeta.map((m) => ({
+          schema: inputSchemaMeta.map((m) => ({
             name: m.name,
             type: m.type,
-            defaultValue: m.defaultValue,
             description: m.description || '',
+            defaultValue: m.defaultValue || '',
+            required: m.required || false,
           })),
         },
         outputs: {
-          threadOutVars: threadOutVarsMeta.map((m) => ({
+          schema: outputSchemaMeta.map((m) => ({
             name: m.name,
             type: m.type,
-            defaultValue: m.defaultValue,
             description: m.description || '',
+            defaultValue: m.defaultValue || '',
           })),
         },
       },
@@ -150,6 +160,22 @@ async function handleGetWorkflow(versionId: string): Promise<{ status: number; b
       body: { success: false, error: 'Failed to get workflow details' },
     };
   }
+}
+
+// ─── 自定义 fetch（解决 undici 默认 5 分钟超时问题） ────────────
+// Node.js 内置 fetch 基于 undici，其默认 bodyTimeout 和 headersTimeout 为 300_000ms（5分钟）。
+// 对于长时间运行的 LLM 请求等场景，需要将超时大幅延长。
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { Agent: UndiciAgent } = require('undici');
+const longTimeoutAgent = new UndiciAgent({
+  bodyTimeout: 72 * 60 * 60 * 1000,    // 72 小时
+  headersTimeout: 72 * 60 * 60 * 1000, // 72 小时
+  connect: { timeout: 60 * 1000 },      // 连接超时 60 秒
+});
+
+function longTimeoutFetch(input: any, init?: any): Promise<Response> {
+  const options: any = { ...(init || {}), dispatcher: longTimeoutAgent };
+  return fetch(input, options);
 }
 
 /** 编译产物源代码缓存（避免重复读磁盘） */
@@ -172,16 +198,170 @@ function loadSourceCode(filePath: string): string {
 }
 
 /**
- * 在 vm 沙箱中执行编译产物
+ * 清除指定文件路径的源代码缓存
+ * 在版本被删除时调用，防止已删除版本仍可通过 API 执行
+ *
+ * @param filePath - 编译产物文件路径（可选，为空则清除全部缓存）
+ */
+export function invalidateSourceCodeCache(filePath?: string): void {
+  if (filePath) {
+    const resolved = path.resolve(filePath);
+    sourceCodeCache.delete(resolved);
+  } else {
+    sourceCodeCache.clear();
+  }
+}
+
+/** 最大子工作流嵌套深度 */
+const MAX_SUBFLOW_DEPTH = 5;
+
+/**
+ * 在 API 沙箱中执行子工作流
+ * 与 runner.ts 的 executeSubflowInSandbox 功能类似，但用于 API 层
+ */
+async function executeSubflowForApi(
+  compiledFilePath: string,
+  subInputParams: Record<string, any>,
+  recordId: string | undefined,
+  callStack: Set<string>,
+): Promise<Record<string, any>> {
+  // 循环调用检测
+  if (callStack.has(compiledFilePath)) {
+    throw new Error(`检测到循环调用: ${Array.from(callStack).join(' → ')} → ${compiledFilePath}`);
+  }
+  
+  // 嵌套深度检测
+  if (callStack.size >= MAX_SUBFLOW_DEPTH) {
+    throw new Error(`子工作流嵌套深度超过限制(${MAX_SUBFLOW_DEPTH}): ${Array.from(callStack).join(' → ')}`);
+  }
+
+  // 解析子工作流文件路径
+  const projectsDir = getProjectsDirectory();
+  const resolvedPath = path.resolve(projectsDir, compiledFilePath);
+
+  if (!fs.existsSync(resolvedPath)) {
+    throw new Error(`子工作流文件不存在: ${resolvedPath}`);
+  }
+
+  // 读取子工作流 JS 代码
+  const subJsCode = loadSourceCode(resolvedPath);
+
+  // 更新调用栈
+  const newCallStack = new Set(callStack);
+  newCallStack.add(compiledFilePath);
+
+  if (recordId) {
+    appendLog(recordId, `[SUBFLOW] 开始执行子工作流: ${compiledFilePath}\n`);
+  }
+
+  // 格式化参数为字符串
+  const formatArgs = (args: any[]): string =>
+    args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+
+  // 子工作流的 console
+  const subConsole = {
+    log: (...args: any[]) => {
+      if (recordId) appendLog(recordId, `[SUBFLOW][LOG] ${formatArgs(args)}\n`);
+    },
+    warn: (...args: any[]) => {
+      if (recordId) appendLog(recordId, `[SUBFLOW][WARN] ${formatArgs(args)}\n`);
+    },
+    error: (...args: any[]) => {
+      if (recordId) appendLog(recordId, `[SUBFLOW][ERROR] ${formatArgs(args)}\n`);
+    },
+    info: (...args: any[]) => {
+      if (recordId) appendLog(recordId, `[SUBFLOW][INFO] ${formatArgs(args)}\n`);
+    },
+  };
+
+  // 创建子工作流沙箱
+  const subModule = { exports: {} as any };
+  const subRequire = (id: string) => {
+    if (Module.builtinModules.includes(id) || id.startsWith('node:')) {
+      return require(id);
+    }
+    const dir = path.dirname(resolvedPath);
+    const resolved = require.resolve(id, { paths: [dir] });
+    return require(resolved);
+  };
+  subRequire.main = undefined;
+  subRequire.resolve = require.resolve;
+  subRequire.cache = {};
+
+  const subProcess = {
+    argv: ['node', resolvedPath],
+    env: { ...process.env },
+    exit: (_code?: number) => {},
+    on: (_event: string, _handler: any) => subProcess,
+    once: (_event: string, _handler: any) => subProcess,
+    cwd: process.cwd,
+    platform: process.platform,
+    version: process.version,
+    versions: process.versions,
+    stdout: process.stdout,
+    stderr: process.stderr,
+  };
+
+  // 子工作流也支持嵌套调用
+  const subOnExecuteSubflow = async (innerPath: string, innerInput: Record<string, any>) => {
+    return executeSubflowForApi(innerPath, innerInput, recordId, newCallStack);
+  };
+
+  const subSandbox = vm.createContext({
+    console: subConsole,
+    process: subProcess,
+    Buffer, setTimeout, setInterval, clearTimeout, clearInterval, setImmediate, clearImmediate,
+    Promise, URL, URLSearchParams, TextEncoder, TextDecoder,
+    fetch: longTimeoutFetch, AbortController,
+    module: subModule,
+    exports: subModule.exports,
+    require: subRequire,
+    __filename: resolvedPath,
+    __dirname: path.dirname(resolvedPath),
+    __inputParams__: subInputParams,
+    // 子工作流的 __onExecuteSubflow__ hook
+    __onExecuteSubflow__: subOnExecuteSubflow,
+    // Error types
+    Error, TypeError, RangeError, SyntaxError, ReferenceError,
+    // Other globals
+    JSON, Math, Date, RegExp, Array, Object, String, Number, Boolean,
+    Map, Set, WeakMap, WeakSet, Symbol, Proxy, Reflect,
+    parseInt, parseFloat, isNaN, isFinite,
+    encodeURIComponent, decodeURIComponent, encodeURI, decodeURI,
+  });
+
+  // 执行子工作流 JS 代码
+  const subScript = new vm.Script(subJsCode, { filename: resolvedPath });
+  subScript.runInContext(subSandbox);
+
+  // 调用子工作流的 __main__
+  const subRunner = subModule.exports;
+  if (typeof subRunner.__main__ !== 'function') {
+    throw new Error(`子工作流未导出 __main__ 函数: ${compiledFilePath}`);
+  }
+
+  await subRunner.__main__();
+
+  const subOutput = subRunner.output || subSandbox.output || {};
+
+  if (recordId) {
+    appendLog(recordId, `[SUBFLOW] 子工作流执行完成: ${compiledFilePath}\n`);
+  }
+
+  return subOutput;
+}
+
+/**
+ * 在 vm 沙箱中执行 JS 文件（新架构：调用 __main__ 函数）
  * 每次调用创建独立的 vm.Context，完全隔离全局状态。
  * 支持高并发：每个请求都在自己的沙箱中运行。
  */
 async function runInSandbox(
   sourceCode: string,
   compiledPath: string,
-  options: { env?: any; threadVars?: any; threadOutVars?: any },
+  options: { input?: any },
   recordId?: string,
-): Promise<{ threadVars: any; outVars: any }> {
+): Promise<{ output: any }> {
   return new Promise((resolve, reject) => {
     // 格式化参数为字符串
     const formatArgs = (args: any[]): string =>
@@ -254,12 +434,21 @@ async function runInSandbox(
       URLSearchParams,
       TextEncoder,
       TextDecoder,
+      // 现代 Node.js API
+      fetch: longTimeoutFetch,
+      AbortController,
       // CommonJS 模块系统
       module: sandboxModule,
       exports: sandboxExports,
       require: sandboxRequire,
       __filename: compiledPath,
       __dirname: path.dirname(compiledPath),
+      // 注入 input 参数（JS 文件中的运行时 API 会读取这个变量）
+      __inputParams__: options.input || {},
+      // 子工作流执行 hook（支持 execute 节点调用其他画布）
+      __onExecuteSubflow__: async (compiledFilePath: string, subInput: Record<string, any>) => {
+        return executeSubflowForApi(compiledFilePath, subInput, recordId, new Set<string>());
+      },
       // Error 类型
       Error,
       TypeError,
@@ -294,37 +483,35 @@ async function runInSandbox(
     });
 
     try {
-      // 在沙箱中执行编译产物
+      // 在沙箱中执行 JS 文件
       const script = new vm.Script(sourceCode, {
         filename: compiledPath,
       });
       script.runInContext(sandbox);
 
-      // 获取导出的 run 函数
+      // 获取导出的 __main__ 函数（新架构）
       const runner = sandboxModule.exports;
-      if (typeof runner.run !== 'function') {
-        reject(new Error('Compiled file does not export a run() function.'));
+      if (typeof runner.__main__ !== 'function') {
+        reject(new Error('JS file does not export a __main__() function.'));
         return;
       }
 
-      // 执行 run 函数
-      const result = runner.run(options);
+      // 执行 __main__ 函数
+      const result = runner.__main__();
 
       // 处理同步和异步结果
       if (result && typeof result.then === 'function') {
         result
-          .then((res: any) => {
-            resolve({
-              threadVars: res?.threadVars || {},
-              outVars: res?.outVars || {},
-            });
+          .then(() => {
+            // 执行完毕后收集 output 对象（从 module.exports 中获取，因为 output 是脚本内部变量并通过 exports 导出）
+            const outputObj = sandboxModule.exports.output || sandbox.output || {};
+            resolve({ output: outputObj });
           })
           .catch(reject);
       } else {
-        resolve({
-          threadVars: result?.threadVars || {},
-          outVars: result?.outVars || {},
-        });
+        // 执行完毕后收集 output 对象（从 module.exports 中获取，因为 output 是脚本内部变量并通过 exports 导出）
+        const outputObj = sandboxModule.exports.output || sandbox.output || {};
+        resolve({ output: outputObj });
       }
     } catch (error) {
       reject(error);
@@ -352,7 +539,7 @@ async function handleRunWorkflow(
       };
     }
 
-    // 2. 获取编译产物路径
+    // 2. 获取编译产物路径（相对路径）
     const compiledPath = record.compiled_path;
     if (!compiledPath) {
       return {
@@ -361,21 +548,25 @@ async function handleRunWorkflow(
       };
     }
 
-    // 3. 检查编译文件是否存在
-    if (!fs.existsSync(compiledPath)) {
+    // 3. 将相对路径转换为绝对路径
+    const projectsDir = getProjectsDirectory();
+    const compiledAbsolutePath = path.join(projectsDir, compiledPath);
+
+    // 4. 检查编译文件是否存在
+    if (!fs.existsSync(compiledAbsolutePath)) {
       return {
         status: 500,
         body: {
           success: false,
-          error: `Compiled file not found at: ${compiledPath}. Please re-publish this version.`,
+          error: `Compiled file not found at: ${compiledAbsolutePath}. Please re-publish this version.`,
         },
       };
     }
 
-    // 4. 读取源代码（带缓存）
+    // 5. 读取源代码（带缓存）
     let sourceCode: string;
     try {
-      sourceCode = loadSourceCode(compiledPath);
+      sourceCode = loadSourceCode(compiledAbsolutePath);
     } catch (loadError) {
       console.error('[API] Failed to load compiled file:', loadError);
       return {
@@ -387,17 +578,8 @@ async function handleRunWorkflow(
       };
     }
 
-    // 5. 准备执行参数
-    const options: any = {};
-    if (body && body.env && typeof body.env === 'object') {
-      options.env = body.env;
-    }
-    if (body && body.threadVars && typeof body.threadVars === 'object') {
-      options.threadVars = body.threadVars;
-    }
-    if (body && body.threadOutVars && typeof body.threadOutVars === 'object') {
-      options.threadOutVars = body.threadOutVars;
-    }
+    // 5. 准备执行参数（body 直接作为 input）
+    const options = { input: body || {} };
 
     // 6. 创建执行记录
     const recordId = createRecord({

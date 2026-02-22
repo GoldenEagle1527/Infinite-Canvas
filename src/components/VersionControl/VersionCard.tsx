@@ -6,11 +6,12 @@ import styles from './VersionCard.module.css';
 interface Props {
   version: WorkflowVersion & { snapshot?: any };
   apiPort: number;
+  projectName: string;
   onRestore: (version: WorkflowVersion & { snapshot?: any }) => void;
   onDelete: (versionId: string) => void;
 }
 
-export default function VersionCard({ version, apiPort, onRestore, onDelete }: Props) {
+export default function VersionCard({ version, apiPort, projectName, onRestore, onDelete }: Props) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showApiInfo, setShowApiInfo] = useState(false);
 
@@ -86,6 +87,7 @@ export default function VersionCard({ version, apiPort, onRestore, onDelete }: P
         <ApiInfoModal
           version={version}
           apiPort={apiPort}
+          projectName={projectName}
           onClose={() => setShowApiInfo(false)}
         />
       )}

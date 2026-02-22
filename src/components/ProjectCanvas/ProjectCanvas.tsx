@@ -5,7 +5,8 @@ import { useKeyboard } from '@/hooks/useKeyboard';
 import { useAutoSave } from '@/hooks/useAutoSave';
 import Canvas from '@/components/Canvas/Canvas';
 import SettingsPanel from '@/components/SettingsPanel/SettingsPanel';
-import VarsPanel from '@/components/VarsPanel/VarsPanel';
+import IOPanel from '@/components/IOPanel/IOPanel';
+import VarsCapsuleBar from '@/components/VarsCapsuleBar/VarsCapsuleBar';
 import FloatingMenu from '@/components/FloatingMenu/FloatingMenu';
 import styles from './ProjectCanvas.module.css';
 
@@ -66,10 +67,13 @@ function ProjectCanvasInner({ projectId }: { projectId: string }) {
   return (
     <ReactFlowProvider>
       <div className={styles.projectCanvas}>
-        <VarsPanel />
+        <IOPanel />
         <div className={styles.canvasArea}>
-          <Canvas />
-          <FloatingMenu />
+          <div className={styles.canvasContent}>
+            <VarsCapsuleBar />
+            <Canvas />
+            <FloatingMenu />
+          </div>
         </div>
         <SettingsPanel />
       </div>

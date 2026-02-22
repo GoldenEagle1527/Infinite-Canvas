@@ -13,6 +13,7 @@ export interface ExecutionStore {
   // 终端输出
   terminalOutput: string; // 累积的终端文本
   hideSystemLogs: boolean; // 是否隐藏系统日志
+  streamLineStartedByThread: Map<string, boolean>; // 按线程ID跟踪流式行状态
 
   // 编译控制
   setCompiling: () => void;
@@ -27,6 +28,8 @@ export interface ExecutionStore {
   setCurrentNode: (nodeId: string | null) => void;
   addLog: (log: ExecutionLog) => void;
   setNodeOutput: (nodeId: string, outputs: Record<string, unknown>) => void;
+  appendStreamText: (nodeId: string | null, nodeName: string, text: string, threadId?: string) => void;
+  endStream: (nodeId: string | null, nodeName: string, threadId?: string) => void;
   setError: (error: string) => void;
   setCompleted: () => void;
 
@@ -83,6 +86,7 @@ export function createExecutionStore() {
     lastCompileHash: null,
     terminalOutput: "",
     hideSystemLogs: false,
+    streamLineStartedByThread: new Map<string, boolean>(),
 
     setCompiling: () => {
       set({
@@ -174,6 +178,65 @@ export function createExecutionStore() {
       }));
     },
 
+    appendStreamText: (_nodeId, nodeName, text, threadId = 'default') => {
+      set((state) => {
+        let newOutput = state.terminalOutput;
+        const newStreamMap = new Map(state.streamLineStartedByThread);
+
+        // 如果是新的流式块，先添加行头（时间戳 + 节点名）
+        if (!newStreamMap.get(threadId)) {
+          const d = new Date();
+          const h = String(d.getHours()).padStart(2, "0");
+          const m = String(d.getMinutes()).padStart(2, "0");
+          const s = String(d.getSeconds()).padStart(2, "0");
+          const ms = String(d.getMilliseconds()).padStart(3, "0");
+          const time = `${h}:${m}:${s}.${ms}`;
+          newOutput += `[${time}] ℹ️ [${nodeName}] `;
+        }
+
+        // 追加文本（不换行）
+        newOutput += text;
+
+        // 限制长度
+        if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
+          newOutput = newOutput.slice(-MAX_TERMINAL_OUTPUT_LENGTH);
+        }
+
+        // 标记该线程的流式块已开始
+        newStreamMap.set(threadId, true);
+
+        return {
+          terminalOutput: newOutput,
+          streamLineStartedByThread: newStreamMap,
+        };
+      });
+    },
+
+    endStream: (_nodeId, _nodeName, threadId = 'default') => {
+      set((state) => {
+        let newOutput = state.terminalOutput;
+        const newStreamMap = new Map(state.streamLineStartedByThread);
+
+        // 如果流式块已开始，添加换行符结束
+        if (newStreamMap.get(threadId)) {
+          newOutput += "\n";
+        }
+
+        // 限制长度
+        if (newOutput.length > MAX_TERMINAL_OUTPUT_LENGTH) {
+          newOutput = newOutput.slice(-MAX_TERMINAL_OUTPUT_LENGTH);
+        }
+
+        // 清除该线程的流式状态
+        newStreamMap.delete(threadId);
+
+        return {
+          terminalOutput: newOutput,
+          streamLineStartedByThread: newStreamMap,
+        };
+      });
+    },
+
     setError: (error) => {
       set((state) => ({
         isRunning: false,
@@ -204,6 +267,7 @@ export function createExecutionStore() {
         compileErrors: [],
         lastCompileHash: null,
         terminalOutput: "",
+        streamLineStartedByThread: new Map<string, boolean>(),
       });
     },
 

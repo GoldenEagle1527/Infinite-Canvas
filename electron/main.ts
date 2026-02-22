@@ -10,10 +10,9 @@ import { registerDashboardHandlers } from "./ipc/dashboardHandlers";
 import { ViteDevServer } from "./utils/viteServer";
 import { initDatabase, closeDatabase, migrateFromFiles } from "./db/database";
 import { loadSettings } from "./utils/projectManager";
-import { startApiServer, stopApiServer } from "./api/apiServer";
+import { startApiServer, stopApiServer, getApiPort } from "./api/apiServer";
 import {
   initExecutionRecordStore,
-  setDashboardWindow,
 } from "./api/executionRecordStore";
 import { cleanupOldRecords } from "./db/executionRepository";
 
@@ -84,7 +83,11 @@ async function createWindow() {
   registerProjectHandlers();
   registerExecutionHandlers(mainWindow);
   registerDashboardHandlers();
-  setDashboardWindow(mainWindow);
+
+  // 获取 API 服务器端口（供前端 WebSocket 连接使用）
+  ipcMain.handle("system:get-api-port", () => {
+    return getApiPort();
+  });
 
   // 加载页面
   if (isDev) {
@@ -167,7 +170,7 @@ app.whenReady().then(async () => {
               const dirPath = path.join(logRoot, dir.name);
               const files = fs.readdirSync(dirPath);
               if (files.length === 0) {
-                fs.rmdirSync(dirPath);
+                fs.rmSync(dirPath);
               }
             }
           }

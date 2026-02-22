@@ -16,6 +16,8 @@ export function getDefaultLabel(nodeType: NodeType): string {
       return '事件开始';
     case 'execute':
       return '执行画布';
+    case 'jump':
+      return '跳转节点';
     case 'normal':
       return '普通节点';
     default:

@@ -23,10 +23,10 @@ import {
   readLogTail,
   readFullLog,
 } from '../api/executionRecordStore';
+import { getCurrentStats } from '../api/apiServer';
 import {
   listRecords,
   getRecord,
-  getStats,
 } from '../db/executionRepository';
 import { listAllProjectsWithVersions } from '../db/versionRepository';
 import { getExecutionDatabaseDates } from '../db/database';
@@ -146,37 +146,10 @@ export function registerDashboardHandlers(): void {
     }
   });
 
-  // dashboard:get-stats - 获取统计数据
+  // dashboard:get-stats - 获取统计数据（复用 apiServer 中的统一方法）
   ipcMain.handle('dashboard:get-stats', async () => {
     try {
-      // 从数据库获取历史统计
-      const dbStats = getStats();
-      
-      // 从内存获取运行中统计
-      const runningRecords = getRunningRecords();
-      const runningCount = runningRecords.length;
-      
-      // 按版本统计运行中数量
-      const runningByVersion = new Map<string, number>();
-      for (const record of runningRecords) {
-        const count = runningByVersion.get(record.versionId) || 0;
-        runningByVersion.set(record.versionId, count + 1);
-      }
-      
-      // 合并统计数据
-      const byVersion = dbStats.byVersion.map(v => ({
-        ...v,
-        running: runningByVersion.get(v.versionId) || 0,
-      }));
-      
-      return {
-        total: dbStats.total + runningCount,
-        running: runningCount,
-        completed: dbStats.completed,
-        error: dbStats.error,
-        cancelled: dbStats.cancelled,
-        byVersion,
-      };
+      return getCurrentStats();
     } catch (error) {
       console.error('dashboard:get-stats error:', error);
       return {

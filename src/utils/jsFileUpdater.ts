@@ -1,4 +1,5 @@
-import type { ParsedNode, ParsedEdge, ParsedVar } from './jsFileParser';
+import type { ParsedNode, ParsedEdge } from './jsFileParser';
+import type { IOField, VarDeclaration } from '../types';
 import { parseJsFile } from './jsFileParser';
 import { generateMainFunction } from './mainGenerator';
 import { generateRuntimeTemplate } from './runtimeTemplate';
@@ -8,19 +9,101 @@ import { generateRuntimeTemplate } from './runtimeTemplate';
 // ═══════════════════════════════════════════════════════════════════
 
 /**
- * 生成 vars Map 声明代码
+ * 从 inputSchema 生成默认参数对象的 JavaScript 代码
+ * 将每个字段的 defaultValue 根据 type 转换为正确的 JS 值
  */
-function generateVarsDeclaration(vars: ParsedVar[]): string {
-  if (vars.length === 0) {
-    return 'const vars = new Map([]);';
+function generateDefaultInputParams(inputSchema: IOField[]): string {
+  if (inputSchema.length === 0) {
+    return 'const __defaultInputParams__ = {};';
   }
 
-  const entries = vars.map(v => {
-    const value = JSON.stringify(v.value);
-    return `  ["${v.key}", ${value}]`;
-  }).join(',\n');
+  const entries: string[] = [];
+  
+  for (const field of inputSchema) {
+    const { name, type, defaultValue } = field;
+    
+    if (defaultValue === undefined || defaultValue === '') {
+      continue; // 跳过没有默认值的字段
+    }
+    
+    let jsValue: string;
+    
+    try {
+      switch (type) {
+        case 'string':
+          // 字符串：保持原样
+          jsValue = JSON.stringify(defaultValue);
+          break;
+        case 'number':
+          // 数字：解析为数值
+          jsValue = String(parseFloat(defaultValue));
+          break;
+        case 'boolean':
+          // 布尔：解析为布尔值
+          jsValue = (String(defaultValue) === 'true') ? 'true' : 'false';
+          break;
+        case 'object':
+        case 'array':
+          // 对象/数组：尝试解析 JSON
+          try {
+            const parsed = JSON.parse(defaultValue);
+            jsValue = JSON.stringify(parsed);
+          } catch {
+            // 解析失败，跳过
+            console.warn(`[generateDefaultInputParams] 无法解析字段 ${name} 的 defaultValue: ${defaultValue}`);
+            continue;
+          }
+          break;
+        default:
+          // 未知类型，尝试 JSON 解析
+          try {
+            const parsed = JSON.parse(defaultValue);
+            jsValue = JSON.stringify(parsed);
+          } catch {
+            // 解析失败，当作字符串
+            jsValue = JSON.stringify(defaultValue);
+          }
+      }
+      
+      entries.push(`  "${name}": ${jsValue}`);
+    } catch (error) {
+      console.warn(`[generateDefaultInputParams] 处理字段 ${name} 时出错:`, error);
+    }
+  }
+  
+  if (entries.length === 0) {
+    return 'const __defaultInputParams__ = {};';
+  }
+  
+  return `const __defaultInputParams__ = {\n${entries.join(',\n')}\n};`;
+}
 
-  return `const vars = new Map([\n${entries}\n]);`;
+/**
+ * 生成 Schema 注释块
+ * 使用紧凑JSON格式,确保正确转义所有特殊字符
+ */
+function generateSchemaBlock(
+  inputSchema: IOField[],
+  outputSchema: IOField[],
+  varDeclarations: VarDeclaration[]
+): string {
+  const lines = ['/**'];
+  
+  // @schema-input - 使用JSON.stringify确保正确转义
+  lines.push(' * @schema-input');
+  lines.push(` * ${JSON.stringify(inputSchema)}`);
+  
+  // @schema-output
+  lines.push(' * @schema-output');
+  lines.push(` * ${JSON.stringify(outputSchema)}`);
+  
+  // @var-declarations
+  lines.push(' * @var-declarations');
+  lines.push(` * ${JSON.stringify(varDeclarations)}`);
+  
+  lines.push(' */');
+  
+  return lines.join('\n');
 }
 
 /**
@@ -30,10 +113,99 @@ function generateNodeFunction(node: ParsedNode): string {
   const { id, label, nodeType, position, code, dynamicPorts } = node;
   const posStr = `${Math.round(position.x)} ${Math.round(position.y)}`;
   
-  let jsdoc = `/**\n * @node ${label}\n * @type ${nodeType}\n * @position ${posStr}\n */\n`;
+  // 构建 JSDoc
+  let jsdoc = `/**\n * @node ${label}\n * @type ${nodeType}\n * @position ${posStr}\n`;
+  
+  // jump 节点额外的 JSDoc 标记
+  if (nodeType === 'jump' && node.jumpConfig) {
+    jsdoc += ` * @jump-mode ${node.jumpConfig.mode}\n`;
+    jsdoc += ` * @jump-target ${node.jumpConfig.targetNodeId || ''}\n`;
+    if (node.jumpConfig.mode === 'count' && node.jumpConfig.maxCount !== undefined) {
+      jsdoc += ` * @jump-count ${node.jumpConfig.maxCount}\n`;
+    }
+  }
+  
+  jsdoc += ` */\n`;
   
   if (nodeType === 'event-start') {
     return `${jsdoc}function ${id}() {}`;
+  }
+  
+  // jump 节点（计数模式无函数体，条件模式有函数体）
+  if (nodeType === 'jump') {
+    if (node.jumpConfig?.mode === 'count') {
+      return `${jsdoc}function ${id}() {}`;
+    }
+    // 条件模式：有函数体
+    let functionCode = code || '  // return true 跳转到目标节点\n  // return false 继续往下走\n  return true;';
+    return `${jsdoc}async function ${id}() {\n${functionCode}\n}`;
+  }
+  
+  // execute 节点
+  if (nodeType === 'execute') {
+    // 生成 @execute-config JSDoc 标记
+    if (node.executeConfig) {
+      const configJson = JSON.stringify(node.executeConfig);
+      jsdoc = `/**\n * @node ${label}\n * @type ${nodeType}\n * @position ${posStr}\n * @execute-config ${configJson}\n */\n`;
+    }
+    
+    // 如果有完整配置，生成参数映射代码
+    if (node.executeConfig?.compiledFilePath) {
+      const config = node.executeConfig;
+      const lines: string[] = [];
+      
+      // 构建子工作流入参
+      lines.push('  // ── 构建子工作流入参 ──');
+      lines.push('  const __subInput__ = {};');
+      
+      if (config.inputMapping && config.inputMapping.length > 0) {
+        for (const mapping of config.inputMapping) {
+          const escapedField = JSON.stringify(mapping.targetField);
+          switch (mapping.sourceType) {
+            case 'input':
+              lines.push(`  __subInput__[${escapedField}] = input[${JSON.stringify(mapping.sourceValue)}];`);
+              break;
+            case 'vars':
+              lines.push(`  __subInput__[${escapedField}] = vars.get(${JSON.stringify(mapping.sourceValue)});`);
+              break;
+            case 'literal':
+              // 尝试解析为 JSON，失败则当作字符串
+              try {
+                JSON.parse(mapping.sourceValue);
+                lines.push(`  __subInput__[${escapedField}] = ${mapping.sourceValue};`);
+              } catch {
+                lines.push(`  __subInput__[${escapedField}] = ${JSON.stringify(mapping.sourceValue)};`);
+              }
+              break;
+          }
+        }
+      }
+      
+      // 调用子工作流
+      lines.push('');
+      lines.push('  // ── 执行子工作流 ──');
+      lines.push(`  const __subOutput__ = await __executeSubflow__(${JSON.stringify(config.compiledFilePath)}, __subInput__);`);
+      
+      // 回写出参
+      if (config.outputMapping && config.outputMapping.length > 0) {
+        lines.push('');
+        lines.push('  // ── 回写出参 ──');
+        for (const mapping of config.outputMapping) {
+          const sourceField = JSON.stringify(mapping.sourceField);
+          if (mapping.targetType === 'vars') {
+            lines.push(`  if (__subOutput__[${sourceField}] !== undefined) vars.set(${JSON.stringify(mapping.targetName)}, __subOutput__[${sourceField}]);`);
+          } else if (mapping.targetType === 'output') {
+            lines.push(`  if (__subOutput__[${sourceField}] !== undefined) output[${JSON.stringify(mapping.targetName)}] = __subOutput__[${sourceField}];`);
+          }
+        }
+      }
+      
+      return `${jsdoc}async function ${id}() {\n${lines.join('\n')}\n}`;
+    }
+    
+    // 未配置时生成占位代码
+    let functionCode = code || '  // 执行画布节点 - 请在右侧面板中配置目标画布和参数映射';
+    return `${jsdoc}async function ${id}() {\n${functionCode}\n}`;
   }
   
   // normal 或其他类型节点
@@ -172,8 +344,9 @@ function findNodeFunctionBlock(content: string, nodeId: string): { start: number
 
 /**
  * 更新节点 JSDoc 中的某个标记
+ * 如果标记不存在, 则在 JSDoc 尾部 ( 在 * / 之前) 插入新标记
  */
-function updateJSDocTag(content: string, nodeId: string, tagName: string, newValue: string): string {
+export function updateJSDocTag(content: string, nodeId: string, tagName: string, newValue: string): string {
   const block = findNodeFunctionBlock(content, nodeId);
   if (!block) {
     return content;
@@ -181,7 +354,18 @@ function updateJSDocTag(content: string, nodeId: string, tagName: string, newVal
   
   const functionBlock = content.substring(block.start, block.end);
   const tagRegex = new RegExp(`(@${tagName}\\s+)([^\\n]*)`);
-  const updatedBlock = functionBlock.replace(tagRegex, `$1${newValue}`);
+  
+  // 转义 newValue 中的 $ 符号，避免 String.replace 将其解释为特殊替换模式
+  const safeValue = newValue.replace(/\$/g, '$$$$');
+  
+  let updatedBlock: string;
+  if (tagRegex.test(functionBlock)) {
+    // 标记已存在，替换值
+    updatedBlock = functionBlock.replace(tagRegex, `$1${safeValue}`);
+  } else {
+    // 标记不存在，在 JSDoc 的 */ 之前插入新行
+    updatedBlock = functionBlock.replace(/(\n\s*)\*\//, `$1 * @${tagName} ${safeValue}$1 */`);
+  }
   
   return content.substring(0, block.start) + updatedBlock + content.substring(block.end);
 }
@@ -191,34 +375,99 @@ function updateJSDocTag(content: string, nodeId: string, tagName: string, newVal
 // ═══════════════════════════════════════════════════════════════════
 
 /**
+ * 为 execute 节点生成函数体代码（不含函数声明和大括号）
+ */
+export function generateExecuteNodeCode(executeConfig: {
+  compiledFilePath: string;
+  inputMapping?: Array<{ targetField: string; sourceType: string; sourceValue: string }>;
+  outputMapping?: Array<{ sourceField: string; targetType: string; targetName: string }>;
+}): string {
+  if (!executeConfig.compiledFilePath) {
+    return '  // 执行画布节点 - 请在右侧面板中配置目标画布和参数映射';
+  }
+  
+  const lines: string[] = [];
+  
+  // 构建子工作流入参
+  lines.push('  // ── 构建子工作流入参 ──');
+  lines.push('  const __subInput__ = {};');
+  
+  if (executeConfig.inputMapping && executeConfig.inputMapping.length > 0) {
+    for (const mapping of executeConfig.inputMapping) {
+      const escapedField = JSON.stringify(mapping.targetField);
+      switch (mapping.sourceType) {
+        case 'input':
+          lines.push(`  __subInput__[${escapedField}] = input[${JSON.stringify(mapping.sourceValue)}];`);
+          break;
+        case 'vars':
+          lines.push(`  __subInput__[${escapedField}] = vars.get(${JSON.stringify(mapping.sourceValue)});`);
+          break;
+        case 'literal':
+          try {
+            JSON.parse(mapping.sourceValue);
+            lines.push(`  __subInput__[${escapedField}] = ${mapping.sourceValue};`);
+          } catch {
+            lines.push(`  __subInput__[${escapedField}] = ${JSON.stringify(mapping.sourceValue)};`);
+          }
+          break;
+      }
+    }
+  }
+  
+  lines.push('');
+  lines.push('  // ── 执行子工作流 ──');
+  lines.push(`  const __subOutput__ = await __executeSubflow__(${JSON.stringify(executeConfig.compiledFilePath)}, __subInput__);`);
+  
+  if (executeConfig.outputMapping && executeConfig.outputMapping.length > 0) {
+    lines.push('');
+    lines.push('  // ── 回写出参 ──');
+    for (const mapping of executeConfig.outputMapping) {
+      const sourceField = JSON.stringify(mapping.sourceField);
+      if (mapping.targetType === 'vars') {
+        lines.push(`  if (__subOutput__[${sourceField}] !== undefined) vars.set(${JSON.stringify(mapping.targetName)}, __subOutput__[${sourceField}]);`);
+      } else if (mapping.targetType === 'output') {
+        lines.push(`  if (__subOutput__[${sourceField}] !== undefined) output[${JSON.stringify(mapping.targetName)}] = __subOutput__[${sourceField}];`);
+      }
+    }
+  }
+  
+  return lines.join('\n');
+}
+
+/**
  * 从画布状态生成完整的 JS 文件内容
  * 用于创建新项目或从画布状态完整重建文件
  */
 export function generateFullJsFile(
   nodes: ParsedNode[],
   edges: ParsedEdge[],
-  vars: ParsedVar[]
+  inputSchema: IOField[],
+  outputSchema: IOField[],
+  varDeclarations: VarDeclaration[]
 ): string {
   const shebang = '#!/usr/bin/env node';
   const useStrict = '"use strict";';
   
   const separator = '═'.repeat(67);
   
-  // 区域1: 变量池
-  const varsSection = [
+  // 区域1: Schema & Declarations
+  const schemaSection = [
     `// ${separator}`,
-    '// 变量池',
+    '// Schema & Declarations',
     `// ${separator}`,
     '',
-    generateVarsDeclaration(vars),
+    generateSchemaBlock(inputSchema, outputSchema, varDeclarations),
     ''
   ].join('\n');
   
-  // 区域2: 运行时 API
+  // 区域2: 运行时 API（包含 input/output/vars 声明）
+  const defaultInputParamsCode = generateDefaultInputParams(inputSchema);
   const runtimeSection = [
     `// ${separator}`,
     '// 运行时 API',
     `// ${separator}`,
+    '',
+    defaultInputParamsCode,
     '',
     generateRuntimeTemplate(),
     ''
@@ -236,7 +485,15 @@ export function generateFullJsFile(
   ].join('\n');
   
   // 区域4: __main__ 调度函数
-  const mainFunction = generateMainFunction(nodes, edges);
+  // 收集 jump 节点的配置
+  const jumpConfigs = new Map<string, { mode: 'condition' | 'count'; targetNodeId: string; maxCount?: number }>();
+  for (const node of nodes) {
+    if (node.nodeType === 'jump' && node.jumpConfig) {
+      jumpConfigs.set(node.id, node.jumpConfig);
+    }
+  }
+  
+  const mainFunction = generateMainFunction(nodes, edges, jumpConfigs.size > 0 ? jumpConfigs : undefined);
   const mainSection = [
     `// ${separator}`,
     '// __main__ 调度函数',
@@ -261,7 +518,7 @@ export function generateFullJsFile(
     '  });',
     '}',
     '',
-    'module.exports = { __main__, vars };',
+    'module.exports = { __main__, vars, output };',
     ''
   ].join('\n');
   
@@ -269,7 +526,7 @@ export function generateFullJsFile(
     shebang,
     useStrict,
     '',
-    varsSection,
+    schemaSection,
     runtimeSection,
     nodesSection,
     mainSection,
@@ -289,7 +546,7 @@ export function addNodeFunction(
 ): string {
   // 如果 JS 内容为空或无效，生成完整的文件
   if (!jsContent || jsContent.trim() === '') {
-    return generateFullJsFile([node], currentEdges, []);
+    return generateFullJsFile([node], currentEdges, [], [], []);
   }
   
   // 查找 __main__ 调度函数区域标记
@@ -299,7 +556,18 @@ export function addNodeFunction(
   if (mainMarker === -1) {
     // 如果找不到标记，可能是旧格式或损坏的文件，重新生成
     const parsed = parseJsFile(jsContent);
-    return generateFullJsFile([...parsed.nodes, node], currentEdges, parsed.vars);
+    return generateFullJsFile(
+      [...parsed.nodes, node],
+      currentEdges,
+      parsed.inputSchema,
+      parsed.outputSchema,
+      parsed.varDeclarations
+    );
+  }
+  
+  // 确保新节点包含 jumpConfig（如果是 jump 类型）
+  if (node.nodeType === 'jump' && node.jumpConfig) {
+    // jumpConfig 已经在 node 中，无需额外处理
   }
   
   // 在 __main__ 标记之前插入新函数
@@ -433,9 +701,33 @@ export function updateNodeCode(
   const functionBlock = jsContent.substring(block.start, block.end);
   console.log('[updateNodeCode] 函数块内容:', functionBlock.substring(0, 100));
   
-  // 查找函数体的花括号位置
-  const bodyStart = functionBlock.indexOf('{');
-  const bodyEnd = functionBlock.lastIndexOf('}');
+  // 查找函数声明的位置（跳过 JSDoc 注释部分）
+  const funcDeclRegex = new RegExp(`(async\\s+)?function\\s+${nodeId}\\s*\\(`);
+  const funcDeclMatch = functionBlock.match(funcDeclRegex);
+  
+  if (!funcDeclMatch) {
+    console.warn('[updateNodeCode] 找不到函数声明');
+    return jsContent;
+  }
+  
+  // 从函数声明位置开始查找函数体的左花括号
+  const funcDeclOffset = funcDeclMatch.index!;
+  const bodyStart = functionBlock.indexOf('{', funcDeclOffset);
+  
+  // 使用花括号计数从 bodyStart 找到匹配的右花括号
+  let braceCount = 0;
+  let bodyEnd = -1;
+  for (let i = bodyStart; i < functionBlock.length; i++) {
+    if (functionBlock[i] === '{') {
+      braceCount++;
+    } else if (functionBlock[i] === '}') {
+      braceCount--;
+      if (braceCount === 0) {
+        bodyEnd = i;
+        break;
+      }
+    }
+  }
   
   if (bodyStart === -1 || bodyEnd === -1) {
     console.warn('[updateNodeCode] 找不到函数体花括号');
@@ -453,90 +745,72 @@ export function updateNodeCode(
 }
 
 /**
- * 更新 vars Map 声明
- * 替换区域1的 vars 声明
+ * 更新 Schema 注释块
+ * 替换文件顶部的 Schema 注释块，同时更新 __defaultInputParams__
  */
-export function updateVarsMap(
+export function updateSchemaBlock(
   jsContent: string,
-  vars: ParsedVar[]
+  inputSchema: IOField[],
+  outputSchema: IOField[],
+  varDeclarations: VarDeclaration[]
 ): string {
   // 如果 JS 内容为空或无效，生成完整的文件
   if (!jsContent || jsContent.trim() === '') {
-    return generateFullJsFile([], [], vars);
+    return generateFullJsFile([], [], inputSchema, outputSchema, varDeclarations);
   }
   
-  // 查找 vars 声明的开始和结束
-  const varsStart = jsContent.indexOf('const vars = new Map(');
+  // 1. 更新 Schema 注释块
+  const schemaBlockRegex = /\/\*\*[\s\S]*?@schema-input[\s\S]*?\*\//;
+  const match = jsContent.match(schemaBlockRegex);
+  const newSchemaBlock = generateSchemaBlock(inputSchema, outputSchema, varDeclarations);
   
-  if (varsStart === -1) {
-    // 如果找不到 vars 声明，可能是旧格式或损坏的文件，重新生成
-    const parsed = parseJsFile(jsContent);
-    return generateFullJsFile(parsed.nodes, parsed.edges, vars);
-  }
+  let updatedContent: string;
   
-  // 查找对应的结束位置（]);）
-  const searchFrom = varsStart + 'const vars = new Map('.length;
-  let depth = 1;
-  let i = searchFrom;
-  let inString = false;
-  let stringChar = '';
-  
-  // 更安全地查找匹配的方括号，考虑字符串内的情况
-  while (i < jsContent.length && depth > 0) {
-    const char = jsContent[i];
+  if (match) {
+    // 找到了现有的 Schema 块，替换它
+    updatedContent = jsContent.replace(schemaBlockRegex, newSchemaBlock);
+  } else {
+    // 没有找到 Schema 块，在 "use strict"; 之后插入
+    const useStrictIndex = jsContent.indexOf('"use strict";');
     
-    // 处理字符串
-    if ((char === '"' || char === "'" || char === '`') && jsContent[i - 1] !== '\\') {
-      if (!inString) {
-        inString = true;
-        stringChar = char;
-      } else if (char === stringChar) {
-        inString = false;
-        stringChar = '';
+    if (useStrictIndex === -1) {
+      // 没有 "use strict"，在文件开头插入（shebang 之后）
+      const shebangEnd = jsContent.indexOf('\n') + 1;
+      updatedContent = jsContent.substring(0, shebangEnd) + '\n' + newSchemaBlock + '\n' + jsContent.substring(shebangEnd);
+    } else {
+      // 在 "use strict"; 之后插入
+      const insertPos = useStrictIndex + '"use strict";'.length;
+      // 跳过 "use strict"; 之后的空行
+      let pos = insertPos;
+      while (pos < jsContent.length && (jsContent[pos] === '\n' || jsContent[pos] === '\r')) {
+        pos++;
       }
+      updatedContent = jsContent.substring(0, insertPos) + '\n\n' + newSchemaBlock + '\n' + jsContent.substring(pos);
     }
+  }
+  
+  // 2. 更新 __defaultInputParams__ 常量
+  const defaultInputParamsRegex = /const __defaultInputParams__ = \{[\s\S]*?\};/;
+  const newDefaultInputParams = generateDefaultInputParams(inputSchema);
+  
+  if (defaultInputParamsRegex.test(updatedContent)) {
+    // 找到了现有的 __defaultInputParams__，替换它
+    updatedContent = updatedContent.replace(defaultInputParamsRegex, newDefaultInputParams);
+  } else {
+    // 没有找到 __defaultInputParams__，在运行时 API 区域标记后插入
+    const separator = '═'.repeat(67);
+    const runtimeMarker = `// ${separator}\n// 运行时 API\n// ${separator}`;
+    const runtimeMarkerIndex = updatedContent.indexOf(runtimeMarker);
     
-    // 只在字符串外计算括号深度
-    if (!inString) {
-      if (char === '[') depth++;
-      if (char === ']') depth--;
+    if (runtimeMarkerIndex !== -1) {
+      // 在运行时 API 区域标记后插入
+      const insertPos = runtimeMarkerIndex + runtimeMarker.length;
+      updatedContent = updatedContent.substring(0, insertPos) + '\n\n' + newDefaultInputParams + '\n' + updatedContent.substring(insertPos);
     }
-    
-    i++;
+    // 如果找不到运行时 API 区域标记，则不插入（旧格式文件）
   }
   
-  // 现在 i 应该在 ] 之后，查找紧跟的 );
-  // 跳过可能的空白字符
-  while (i < jsContent.length && /\s/.test(jsContent[i])) {
-    i++;
-  }
-  
-  // 应该是 )
-  if (i < jsContent.length && jsContent[i] === ')') {
-    i++;
-  }
-  
-  // 跳过可能的空白字符
-  while (i < jsContent.length && /\s/.test(jsContent[i])) {
-    i++;
-  }
-  
-  // 应该是 ;
-  if (i < jsContent.length && jsContent[i] === ';') {
-    i++;
-  }
-  
-  const varsEnd = i;
-  
-  // 生成新的 vars 声明
-  const newVarsDeclaration = generateVarsDeclaration(vars);
-  
-  console.log('[updateVarsMap] varsStart:', varsStart, 'varsEnd:', varsEnd);
-  console.log('[updateVarsMap] 原始 vars 内容:', jsContent.substring(varsStart, varsEnd));
-  console.log('[updateVarsMap] 新 vars 内容:', newVarsDeclaration);
-  console.log('[updateVarsMap] varsEnd 之后的内容预览:', jsContent.substring(varsEnd, varsEnd + 100));
-  
-  return jsContent.substring(0, varsStart) + newVarsDeclaration + jsContent.substring(varsEnd);
+  return updatedContent;
 }
 
 /**
@@ -570,8 +844,16 @@ export function regenerateMain(
     throw new Error('无法找到 __main__ 函数的结束位置');
   }
   
+  // 收集 jump 节点的配置
+  const jumpConfigs = new Map<string, { mode: 'condition' | 'count'; targetNodeId: string; maxCount?: number }>();
+  for (const node of nodes) {
+    if (node.nodeType === 'jump' && node.jumpConfig) {
+      jumpConfigs.set(node.id, node.jumpConfig);
+    }
+  }
+  
   // 生成新的 __main__ 函数
-  const newMainFunction = generateMainFunction(nodes, edges);
+  const newMainFunction = generateMainFunction(nodes, edges, jumpConfigs.size > 0 ? jumpConfigs : undefined);
   
   return jsContent.substring(0, mainStart) + newMainFunction + jsContent.substring(mainEnd);
 }

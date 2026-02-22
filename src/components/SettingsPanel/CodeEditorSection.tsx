@@ -35,21 +35,14 @@ interface Props {
 }
 
 /**
- * 根据 vars 数组生成类型声明字符串（用于 Monaco IntelliSense）
+ * 根据 varDeclarations 数组生成类型声明字符串（用于 Monaco IntelliSense）
  */
-function buildVarsDts(vars: Array<{ key: string; value: any }>): string {
+function buildVarsDts(varDeclarations: Array<{ name: string; description?: string }>): string {
   // 生成每个 var 的类型提示
-  const varDescriptions = vars
+  const varDescriptions = varDeclarations
     .map((v) => {
-      let tsType = 'any';
-      const val = v.value;
-      if (typeof val === 'number') tsType = 'number';
-      else if (typeof val === 'boolean') tsType = 'boolean';
-      else if (typeof val === 'string') tsType = 'string';
-      else if (Array.isArray(val)) tsType = 'any[]';
-      else if (val && typeof val === 'object') tsType = 'Record<string, any>';
-      
-      return `  /** 变量: ${v.key} (${tsType}) */`;
+      const desc = v.description ? ` - ${v.description}` : '';
+      return `  /** 变量: ${v.name}${desc} */`;
     })
     .join('\n');
 
@@ -91,7 +84,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
   const { mode } = useThemeStore();
   const updateNodeData = useProjectFlowStore((s) => s.updateNodeData);
   const flushNodeCodeToFile = useProjectFlowStore((s) => s.flushNodeCodeToFile);
-  const vars = useProjectFlowStore((s) => s.vars);
+  const varDeclarations = useProjectFlowStore((s) => s.varDeclarations);
 
   const [monaco, setMonaco] = useState<Monaco | null>(null);
   const editorRef = useRef<monacoEditor.editor.IStandaloneCodeEditor | null>(null);
@@ -119,7 +112,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
 
     extraLibDisposableRef.current?.dispose();
 
-    const dts = buildVarsDts(vars);
+    const dts = buildVarsDts(varDeclarations);
     extraLibDisposableRef.current =
       monaco.languages.typescript.javascriptDefaults.addExtraLib(
         dts,
@@ -130,7 +123,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
       extraLibDisposableRef.current?.dispose();
       extraLibDisposableRef.current = null;
     };
-  }, [monaco, vars]);
+  }, [monaco, varDeclarations]);
 
   const handleChange = useCallback(
     (value: string | undefined) => {
@@ -320,13 +313,14 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
 
         // 2. vars.get("xxx") - 提示现有变量的 key
         if (/(^|[^a-zA-Z0-9_])vars\.get\s*\(\s*["']$/.test(prefix)) {
-          vars.forEach((v) => {
+          varDeclarations.forEach((v) => {
+            const doc = v.description ? v.description : `变量: ${v.name}`;
             suggestions.push({
-              label: v.key,
+              label: v.name,
               kind: monaco.languages.CompletionItemKind.Variable,
-              insertText: v.key,
-              detail: `变量: ${v.key}`,
-              documentation: `当前值: ${JSON.stringify(v.value)}`,
+              insertText: v.name,
+              detail: `变量: ${v.name}`,
+              documentation: doc,
               range,
             });
           });
@@ -335,13 +329,14 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
 
         // 3. vars.set("xxx", ...) - 提示现有变量的 key
         if (/(^|[^a-zA-Z0-9_])vars\.set\s*\(\s*["']$/.test(prefix)) {
-          vars.forEach((v) => {
+          varDeclarations.forEach((v) => {
+            const doc = v.description ? v.description : `变量: ${v.name}`;
             suggestions.push({
-              label: v.key,
+              label: v.name,
               kind: monaco.languages.CompletionItemKind.Variable,
-              insertText: v.key,
-              detail: `变量: ${v.key}`,
-              documentation: `当前值: ${JSON.stringify(v.value)}`,
+              insertText: v.name,
+              detail: `变量: ${v.name}`,
+              documentation: doc,
               range,
             });
           });
@@ -416,7 +411,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
     return () => {
       disposable.dispose();
     };
-  }, [monaco, vars]);
+  }, [monaco, varDeclarations]);
 
   return (
     <div className={styles.section}>
@@ -466,6 +461,7 @@ export default function CodeEditorSection({ nodeId, code }: Props) {
             glyphMargin: false,
             overviewRulerBorder: false,
             hideCursorInOverviewRuler: true,
+            wordWrap: 'on',
           }}
         />
       </div>

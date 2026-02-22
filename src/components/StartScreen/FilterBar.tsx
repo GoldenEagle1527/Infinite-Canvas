@@ -95,7 +95,6 @@ export default function FilterBar({
                         type="checkbox"
                         checked={selectedTags.includes(tag)}
                         onChange={() => handleToggleTag(tag)}
-                        className={styles.checkbox}
                       />
                       <span
                         className={styles.tagLabel}

@@ -7,7 +7,7 @@
  * - 管理运行中的执行记录（内存 Map）
  * - 流式写入日志到本地文件
  * - 提供取消执行的 AbortController
- * - 推送实时状态更新到渲染进程
+ * - 通过 WebSocket 推送实时状态更新到前端 Dashboard
  * - 读取历史日志文件（尾部预览/完整内容）
  * 
  * @module executionRecordStore
@@ -15,7 +15,6 @@
 
 import fs from 'fs';
 import path from 'path';
-import { BrowserWindow } from 'electron';
 import crypto from 'crypto';
 import {
   insertRecord,
@@ -24,6 +23,7 @@ import {
   updateRecordCancelled,
   type InsertExecutionParams,
 } from '../db/executionRepository';
+import { broadcastExecutionEvent, broadcast } from './apiServer';
 
 /** 运行中记录的内存表示 */
 interface RunningRecord {
@@ -81,7 +81,6 @@ export interface CreateRecordParams {
 
 const runningRecords = new Map<string, RunningRecord>();
 let projectsDir: string = '';        // 项目根目录，初始化时设置
-let mainWindow: BrowserWindow | null = null;  // 用于推送事件到渲染进程
 
 const LOG_TAIL_MAX_SIZE = 4096;  // 内存中保留的日志尾部最大字节数
 
@@ -101,15 +100,6 @@ export function initExecutionRecordStore(dir: string): void {
   if (!fs.existsSync(logRoot)) {
     fs.mkdirSync(logRoot, { recursive: true });
   }
-}
-
-/**
- * 设置 BrowserWindow 引用，用于推送事件
- * 
- * @param win - Electron 主窗口实例
- */
-export function setDashboardWindow(win: BrowserWindow): void {
-  mainWindow = win;
 }
 
 // ============================================================================
@@ -186,8 +176,8 @@ export function createRecord(params: CreateRecordParams): string {
   };
   insertRecord(insertParams);
 
-  // 推送事件到渲染进程
-  pushEvent('created', toDTO(record));
+  // 通过 WebSocket 推送事件（同时附带 stats 快照）
+  broadcastExecutionEvent('execution:created', toDTO(record));
 
   return recordId;
 }
@@ -217,8 +207,8 @@ export function appendLog(id: string, text: string): void {
     record.logTail = slicedBuffer.toString('utf-8');
   }
 
-  // 推送更新事件（包含最新的 logTail）
-  pushEvent('log-updated', toDTO(record));
+  // 通过 WebSocket 推送日志更新（仅推送 id 和 logTail，不需要 stats）
+  broadcast('execution:log-updated', { id: record.id, logTail: record.logTail });
 }
 
 /**
@@ -263,11 +253,14 @@ export function completeRecord(id: string, outputResult: any): void {
     logTail: record.logTail,
   });
 
-  // 推送事件
-  pushEvent('completed', toDTO(record));
+  // 先保存 DTO 再从内存中移除（确保 broadcastExecutionEvent 拿到完整数据）
+  const dto = toDTO(record);
 
   // 从内存中移除
   runningRecords.delete(id);
+
+  // 通过 WebSocket 推送事件（同时附带 stats 快照）
+  broadcastExecutionEvent('execution:completed', dto);
 }
 
 /**
@@ -312,11 +305,14 @@ export function failRecord(id: string, errorMessage: string): void {
     logTail: record.logTail,
   });
 
-  // 推送事件
-  pushEvent('failed', toDTO(record));
+  // 先保存 DTO 再从内存中移除
+  const dto = toDTO(record);
 
   // 从内存中移除
   runningRecords.delete(id);
+
+  // 通过 WebSocket 推送事件（同时附带 stats 快照）
+  broadcastExecutionEvent('execution:failed', dto);
 }
 
 /**
@@ -362,11 +358,14 @@ export function cancelRecord(id: string): boolean {
     logTail: record.logTail,
   });
 
-  // 推送事件
-  pushEvent('cancelled', toDTO(record));
+  // 先保存 DTO 再从内存中移除
+  const dto = toDTO(record);
 
   // 从内存中移除
   runningRecords.delete(id);
+
+  // 通过 WebSocket 推送事件（同时附带 stats 快照）
+  broadcastExecutionEvent('execution:cancelled', dto);
 
   return true;
 }
@@ -514,18 +513,6 @@ function getLogFilePath(recordId: string): string {
   const dateDir = `${year}-${month}-${day}`;
   
   return path.join(projectsDir, '.api-logs', dateDir, `${recordId}.log`);
-}
-
-/**
- * 推送事件到渲染进程
- * 
- * @param type - 事件类型
- * @param data - 事件数据
- */
-function pushEvent(type: string, data: any): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('dashboard:execution-update', { type, data });
-  }
 }
 
 /**

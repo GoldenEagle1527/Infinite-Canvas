@@ -74,6 +74,26 @@
   opacity: 1;
 }
 
+/* 隐藏虚拟连线用的Handle（jumpBack相关），始终不可见 */
+.react-flow__handle[data-handleid="jumpBackTarget"],
+.react-flow__handle[data-handleid="jumpBack"] {
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  background: transparent !important;
+  border: none !important;
+}
+
+.react-flow__node:hover .react-flow__handle[data-handleid="jumpBackTarget"],
+.react-flow__node:hover .react-flow__handle[data-handleid="jumpBack"],
+.react-flow__node.selected .react-flow__handle[data-handleid="jumpBackTarget"],
+.react-flow__node.selected .react-flow__handle[data-handleid="jumpBack"] {
+  opacity: 0 !important;
+}
+
 /* ---- 连接线样式 ---- */
 .react-flow__edge-path {
   stroke: var(--border-color);

@@ -21,9 +21,9 @@ export interface ElectronAPI {
   updateSettings?: (settings: Partial<AppSettings>) => Promise<boolean>;
   selectDirectory?: () => Promise<string | null>;
 
-  // 版本控制 API（新架构）
+  // 版本控制 API（新架构：publishVersion 只需 projectId + description）
   listVersions?: (projectId: string) => Promise<WorkflowVersion[]>;
-  publishVersion?: (projectId: string, description: string, jsFileContent: string) => Promise<WorkflowVersion>;
+  publishVersion?: (projectId: string, description: string) => Promise<WorkflowVersion>;
   readVersion?: (projectId: string, versionId: string) => Promise<WorkflowVersion>;
   deleteVersion?: (projectId: string, versionId: string) => Promise<boolean>;
 
@@ -35,6 +35,7 @@ export interface ElectronAPI {
   startExecution: (payload: {
     jsCode: string;
     threadId: string;
+    inputParams?: Record<string, any>;
   }) => Promise<{ success: boolean; error?: string }>;
   stopExecution: () => Promise<{ success: boolean }>;
   onExecutionMessage: (callback: (msg: any) => void) => () => void;
@@ -49,17 +50,18 @@ export interface ElectronAPI {
       description: string;
       publishedAt: string;
       compiledPath: string | null;
-      threadVarsMeta: Array<{
+      inputSchemaMeta: Array<{
         name: string;
         type: string;
-        defaultValue: string;
         description?: string;
+        defaultValue?: string;
+        required?: boolean;
       }>;
-      threadOutVarsMeta: Array<{
+      outputSchemaMeta: Array<{
         name: string;
         type: string;
-        defaultValue: string;
         description?: string;
+        defaultValue?: string;
       }>;
     }>;
   }>>;
@@ -136,7 +138,9 @@ export interface ElectronAPI {
     versionNumber: number;
   }>>;
   dashboardGetDates?: () => Promise<string[]>;  // 返回可用的日期列表，格式 YYYY-MM-DD
-  onDashboardUpdate?: (callback: (data: any) => void) => () => void;
+  
+  // 获取 API 服务器端口（供 WebSocket 连接使用）
+  getApiPort?: () => Promise<number>;
 }
 
 declare global {

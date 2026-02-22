@@ -99,13 +99,6 @@
   background: var(--bg-tertiary, #2a2a3e);
 }
 
-.checkbox {
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
-  accent-color: var(--accent-color);
-}
-
 .tagLabel {
   font-size: 14px;
   font-weight: 500;

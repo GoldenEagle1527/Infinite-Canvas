@@ -135,3 +135,75 @@
   border-radius: 4px;
   border-left: 3px solid #7c3aed;
 }
+
+/* 映射表 */
+.mappingTable {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.mappingHeader {
+  display: grid;
+  grid-template-columns: 1fr 80px 1fr;
+  gap: 4px;
+  padding: 4px 0;
+  color: var(--text-secondary, #888);
+  font-size: 11px;
+  border-bottom: 1px solid var(--border-color, #333);
+}
+
+.mappingRow {
+  display: grid;
+  grid-template-columns: 1fr 80px 1fr;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.mappingFieldName {
+  font-size: 12px;
+  color: var(--text-primary, #eee);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.required {
+  color: var(--error-color, #f44);
+  margin-left: 2px;
+}
+
+.mappingSelect {
+  background: var(--input-bg, #1e1e1e);
+  color: var(--text-primary, #eee);
+  border: 1px solid var(--border-color, #333);
+  border-radius: 4px;
+  padding: 3px 4px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mappingSelect:focus {
+  border-color: var(--accent-color, #007acc);
+  outline: none;
+}
+
+.mappingInput {
+  background: var(--input-bg, #1e1e1e);
+  color: var(--text-primary, #eee);
+  border: 1px solid var(--border-color, #333);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.mappingInput:focus {
+  border-color: var(--accent-color, #007acc);
+  outline: none;
+}
+
+.mappingInput::placeholder {
+  color: var(--text-tertiary, #555);
+}

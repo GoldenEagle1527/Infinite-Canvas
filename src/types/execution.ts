@@ -98,6 +98,19 @@ export type WorkerOutMessage =
       output: Record<string, any>;
     }
   | {
+      type: 'stream-write';
+      threadId: string;
+      nodeId: string | null;
+      nodeName: string;
+      text: string;
+    }
+  | {
+      type: 'stream-end';
+      threadId: string;
+      nodeId: string | null;
+      nodeName: string;
+    }
+  | {
       type: 'completed';
       threadId: string;
     }

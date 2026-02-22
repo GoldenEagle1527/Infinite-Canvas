@@ -11,9 +11,12 @@ import ReactFlow, {
 } from "reactflow";
 import "reactflow/dist/style.css";
 import { useProjectFlowStore } from "@/store/ProjectStoreContext";
+import { useProjectStores } from "@/store/ProjectStoreContext";
 import type { NodeData, NodeType } from "@/types";
 import CustomNode from "../Node/CustomNode";
 import CircularMenu from "./CircularMenu";
+import { validateJsFile } from "@/utils/nodeValidator";
+import { useToast } from "@/components/Toast/useToast";
 import styles from "./Canvas.module.css";
 
 /**
@@ -54,11 +57,15 @@ export default function Canvas() {
   const setSelectedNode = useProjectFlowStore((s) => s.setSelectedNode);
   const addNode = useProjectFlowStore((s) => s.addNode);
 
+  const { flowStore, historyStore } = useProjectStores();
+  const toast = useToast();
   const reactFlowInstance = useReactFlow();
+  
   const [menuPosition, setMenuPosition] = useState<{
     x: number;
     y: number;
   } | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   // 节点点击 -> 选中并可打开设置面板
   const onNodeClick = useCallback(
@@ -88,28 +95,100 @@ export default function Canvas() {
     [addNode, menuPosition, reactFlowInstance],
   );
 
-  // 拖放添加节点
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
-      const nodeType = event.dataTransfer.getData(
-        "application/reactflow-type",
-      ) as NodeType;
-      if (!nodeType) return;
+  // 公共导入处理函数
+  const handleImportJsContent = useCallback(
+    async (content: string, fileName: string = 'clipboard.js') => {
+      // 校验文件（提取节点、连线、变量，重建模板）
+      const validationResult = validateJsFile(content, fileName);
 
-      const position = reactFlowInstance.screenToFlowPosition({
-        x: event.clientX,
-        y: event.clientY,
-      });
+      if (!validationResult.valid) {
+        // 校验失败，显示错误
+        toast.error(validationResult.errors[0] || '文件校验失败', 6000);
+        return;
+      }
 
-      addNode(nodeType, position);
+      // 校验通过，加载到画布
+      try {
+        // 使用重建后的内容（总是重新生成，确保模板安全）
+        const contentToLoad = validationResult.rebuiltContent!;
+        
+        // 清空历史
+        historyStore.getState().clearHistory();
+        
+        // 加载文件内容
+        flowStore.getState().loadFromJsFile(contentToLoad);
+
+        // 显示成功提示（简洁版）
+        toast.success('导入成功', 3000);
+      } catch (error) {
+        console.error('加载文件失败:', error);
+        toast.error(
+          `加载文件失败: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
     },
-    [reactFlowInstance, addNode],
+    [flowStore, historyStore, toast],
+  );
+
+  // 拖放外部 .js 文件到画布
+  const onDrop = useCallback(
+    async (event: React.DragEvent) => {
+      event.preventDefault();
+      setIsDraggingFile(false);
+
+      // 检查是否拖入了文件
+      const files = event.dataTransfer.files;
+      if (files.length === 0) {
+        return;
+      }
+
+      const file = files[0];
+
+      // 检查文件类型
+      if (!file.name.toLowerCase().endsWith('.js')) {
+        toast.error('仅支持拖入 .js 文件');
+        return;
+      }
+
+      // 读取文件内容
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        const content = e.target?.result as string;
+        if (!content) {
+          toast.error('无法读取文件内容');
+          return;
+        }
+
+        await handleImportJsContent(content, file.name);
+      };
+
+      reader.onerror = () => {
+        toast.error('文件读取失败');
+      };
+
+      reader.readAsText(file);
+    },
+    [handleImportJsContent, toast],
   );
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
+    
+    // 检查是否拖入文件
+    const hasFiles = event.dataTransfer.types.includes('Files');
+    if (hasFiles) {
+      event.dataTransfer.dropEffect = "copy";
+      setIsDraggingFile(true);
+    } else {
+      event.dataTransfer.dropEffect = "none";
+    }
+  }, []);
+
+  const onDragLeave = useCallback((event: React.DragEvent) => {
+    // 只在离开整个画布时取消高亮（不是离开子元素）
+    if (event.currentTarget === event.target) {
+      setIsDraggingFile(false);
+    }
   }, []);
 
   // MiniMap 节点颜色
@@ -124,7 +203,18 @@ export default function Canvas() {
   }, []);
 
   return (
-    <div className={styles.canvasWrapper}>
+    <div
+      className={`${styles.canvasWrapper} ${isDraggingFile ? styles.draggingFile : ''}`}
+      onDragLeave={onDragLeave}
+    >
+      {isDraggingFile && (
+        <div className={styles.dropOverlay}>
+          <div className={styles.dropMessage}>
+            <div className={styles.dropIcon}>📄</div>
+            <div>释放以导入 .js 文件</div>
+          </div>
+        </div>
+      )}
       <ReactFlow
         nodes={nodes}
         edges={edges}

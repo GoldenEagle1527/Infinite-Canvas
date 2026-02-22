@@ -15,6 +15,7 @@
 import { ipcMain, BrowserWindow } from 'electron';
 import { Worker } from 'worker_threads';
 import path from 'path';
+import { getProjectsDirectory } from '../db/database';
 
 // 活跃 Worker 的 Map：threadId -> Worker
 const activeWorkers = new Map<string, Worker>();
@@ -26,7 +27,7 @@ export function registerExecutionHandlers(mainWindow: BrowserWindow) {
   // execution:start - 启动执行（新 API，不需要编译）
   ipcMain.handle('execution:start', async (_event, payload: any) => {
     try {
-      const { jsCode, threadId } = payload;
+      const { jsCode, threadId, inputParams } = payload;
       
       if (!jsCode || typeof jsCode !== 'string') {
         throw new Error('Invalid payload: jsCode is required');
@@ -39,7 +40,12 @@ export function registerExecutionHandlers(mainWindow: BrowserWindow) {
       // 创建 Worker 运行 runner.ts
       const workerPath = path.join(__dirname, '../worker/runner.js');
       
-      const worker = new Worker(workerPath);
+      const worker = new Worker(workerPath, {
+        env: {
+          ...process.env,
+          PROJECTS_DIR: getProjectsDirectory(),
+        },
+      });
       activeWorkers.set(threadId, worker);
       
       // 监听 Worker 消息，转发给渲染进程
@@ -72,11 +78,12 @@ export function registerExecutionHandlers(mainWindow: BrowserWindow) {
         activeWorkers.delete(threadId);
       });
       
-      // 发送启动消息到 Worker（只包含 jsCode 和 threadId）
+      // 发送启动消息到 Worker（包含 jsCode、threadId 和 inputParams）
       worker.postMessage({
         type: 'start',
         jsCode,
         threadId,
+        inputParams: inputParams || {},
       });
       
       return { success: true };

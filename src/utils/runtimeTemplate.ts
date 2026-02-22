@@ -16,6 +16,48 @@
  */
 export function generateRuntimeTemplate(): string {
   return `
+// ==================== IO & Variables ====================
+
+const input = Object.freeze((() => {
+  // 优先级1: 宿主注入（IDE 内执行时，由 runner 注入）
+  if (typeof __inputParams__ !== "undefined") return __inputParams__;
+  
+  // 独立执行模式：从 defaults + CLI args 构建
+  const params = Object.assign({}, __defaultInputParams__);
+  
+  // 优先级2: 命令行参数覆盖（--key=value 格式）
+  if (typeof process !== "undefined" && process.argv) {
+    for (const arg of process.argv.slice(2)) {
+      const m = arg.match(/^--([^=]+)=(.*)$/);
+      if (m) {
+        const [, key, val] = m;
+        params[key] = __tryParseValue__(val);
+      }
+    }
+  }
+  
+  return params;
+})());
+
+/** 尝试将字符串值解析为适当的 JS 类型 */
+function __tryParseValue__(val) {
+  if (val === "true") return true;
+  if (val === "false") return false;
+  if (val === "null") return null;
+  if (val === "undefined") return undefined;
+  if (/^-?\d+(\.\d+)?$/.test(val)) return Number(val);
+  try {
+    const parsed = JSON.parse(val);
+    if (typeof parsed === "object") return parsed;
+  } catch {}
+  return val;
+}
+
+const output = {};
+const vars = new Map([]);
+
+// ==================== End IO & Variables ====================
+
 // ==================== Runtime API ====================
 // 这些函数提供执行控制、日志和节点生命周期管理功能
 
@@ -139,6 +181,65 @@ function __nodeOutput__(id, output) {
     __onNodeOutput__(id, output);
   }
   // 独立运行时静默，不做任何操作
+}
+
+/**
+ * 流式写入函数
+ * 向终端追加文本，不换行，不添加时间戳前缀
+ * 适用于 LLM 流式输出等场景
+ * @param {string} text - 要追加的文本
+ */
+function __streamWrite__(text) {
+  if (typeof __onStreamWrite__ === "function") {
+    __onStreamWrite__(__currentNodeId__, __currentNodeName__, text);
+  } else {
+    // 独立运行时 fallback：使用 process.stdout.write 不换行输出
+    if (typeof process !== "undefined" && process.stdout) {
+      process.stdout.write(text);
+    }
+  }
+}
+
+/**
+ * 流式写入结束函数
+ * 在终端中结束当前流式块，添加换行
+ */
+function __streamEnd__() {
+  if (typeof __onStreamEnd__ === "function") {
+    __onStreamEnd__(__currentNodeId__, __currentNodeName__);
+  } else {
+    // 独立运行时 fallback：输出换行符
+    if (typeof process !== "undefined" && process.stdout) {
+      process.stdout.write("\\n");
+    }
+  }
+}
+
+/**
+ * 执行子工作流
+ * 在 IDE 内执行时，由 runner 注入 __onExecuteSubflow__ 实现
+ * 独立运行时，直接 require 并调用子工作流的 __main__
+ *
+ * @param {string} compiledFilePath - 子工作流编译产物的文件路径（相对路径）
+ * @param {object} subInput - 传递给子工作流的输入参数
+ * @returns {Promise<object>} 子工作流的 output 对象
+ */
+async function __executeSubflow__(compiledFilePath, subInput) {
+  if (typeof __onExecuteSubflow__ === "function") {
+    // IDE 内执行：通过 runner 注入的 hook 执行
+    return await __onExecuteSubflow__(compiledFilePath, subInput);
+  } else {
+    // 独立运行模式：直接 require 子工作流并调用
+    const __path__ = require("path");
+    const __resolved__ = __path__.resolve(__dirname, compiledFilePath);
+    delete require.cache[__resolved__]; // 清除缓存确保每次执行最新代码
+    const __subflow__ = require(__resolved__);
+    if (typeof __subflow__.__main__ === "function") {
+      await __subflow__.__main__();
+      return __subflow__.output || {};
+    }
+    throw new Error("子工作流未导出 __main__ 函数: " + compiledFilePath);
+  }
 }
 
 // ==================== End Runtime API ====================

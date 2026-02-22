@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { useProjectFlowStore } from '@/store/ProjectStoreContext';
-import { useProjectStore } from '@/store/useProjectStore';
+import { useCurrentProjectId } from '@/store/ProjectStoreContext';
 import { generateVersionId } from '@/utils/idGenerator';
 import styles from './PublishModal.module.css';
 
@@ -9,19 +8,19 @@ interface Props {
 }
 
 /**
- * PublishModal - 发布版本模态框（适配新 JS 架构）
- * 
- * 变更：
- * - 直接保存 JS 文件内容作为版本快照
- * - 移除 environmentVariables/threadVariables 相关逻辑
+ * PublishModal - 发布版本模态框
+ *
+ * 发布版本就是把当前图复制到目录
+ * 传递画布的 nodes、edges、inputSchema、outputSchema 和 varDeclarations 数据作为版本快照
+ *
+ * 变更：使用 context 中的 projectId 代替全局 currentProject，修复多标签页场景下版本跨画布污染
  */
 export default function PublishModal({ onClose }: Props) {
   const [description, setDescription] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const getJsFileContent = useProjectFlowStore((s) => s.getJsFileContent);
-  const currentProject = useProjectStore((s) => s.currentProject);
+  const projectId = useCurrentProjectId();
 
   const handlePublish = async () => {
     if (!description.trim()) {
@@ -29,7 +28,7 @@ export default function PublishModal({ onClose }: Props) {
       return;
     }
 
-    if (!currentProject || !window.electronAPI?.publishVersion) {
+    if (!projectId || !window.electronAPI?.publishVersion) {
       setError('无法发布版本：项目未打开或 API 不可用');
       return;
     }
@@ -38,13 +37,11 @@ export default function PublishModal({ onClose }: Props) {
     setError(null);
 
     try {
-      // 获取当前的 JS 文件内容作为快照
-      const jsFileContent = getJsFileContent();
-
+      // 新架构：只需传递 projectId 和 description
+      // 后端会直接复制当前的 flow.js 作为版本快照
       await window.electronAPI.publishVersion(
-        currentProject.id,
-        description.trim(),
-        jsFileContent
+        projectId,
+        description.trim()
       );
 
       // publishVersion 直接返回 WorkflowVersion 对象
@@ -61,8 +58,8 @@ export default function PublishModal({ onClose }: Props) {
   };
 
   // 生成预览版本 ID（基于当前时间的估计）
-  const previewVersionId = currentProject 
-    ? `${generateVersionId(currentProject.id, 0).replace('-v0', '-v?')}` 
+  const previewVersionId = projectId
+    ? `${generateVersionId(projectId, 0).replace('-v0', '-v?')}`
     : '加载中...';
 
   return (

@@ -6,6 +6,7 @@ import { createHistoryStore, type HistoryStore, type HistoryStoreApi } from './c
 
 /** 每个项目标签页对应的一组 store 实例 */
 export interface ProjectStores {
+  projectId: string;
   flowStore: FlowStoreApi;
   executionStore: ExecutionStoreApi;
   historyStore: HistoryStoreApi;
@@ -20,10 +21,17 @@ export function useProjectStores(): ProjectStores {
   return stores;
 }
 
+/** 获取当前画布关联的 projectId */
+export function useCurrentProjectId(): string {
+  const stores = useContext(ProjectStoreContext);
+  if (!stores) throw new Error('useCurrentProjectId must be used within ProjectStoreProvider');
+  return stores.projectId;
+}
+
 /** Provider 组件：为每个项目创建独立的 store 实例集 */
 export function ProjectStoreProvider({
   children,
-  projectId: _projectId
+  projectId
 }: {
   children: React.ReactNode;
   projectId: string;
@@ -37,6 +45,7 @@ export function ProjectStoreProvider({
     const historyStore = createHistoryStore();
     
     storesRef.current = {
+      projectId,
       flowStore,
       executionStore,
       historyStore,

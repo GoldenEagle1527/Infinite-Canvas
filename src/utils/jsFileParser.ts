@@ -3,6 +3,8 @@
  * 解析包含节点函数、变量和执行流逻辑的 JS 文件
  */
 
+import type { IOField, VarDeclaration } from '../types';
+
 // ==================== 类型定义 ====================
 
 /** 解析出的节点信息 */
@@ -12,7 +14,7 @@ export interface ParsedNode {
   /** 节点显示名称（@node 标记） */
   label: string;
   /** 节点类型 */
-  nodeType: 'event-start' | 'normal' | 'execute';
+  nodeType: 'event-start' | 'normal' | 'execute' | 'jump';
   /** 画布位置 */
   position: { x: number; y: number };
   /** 函数体代码（不含函数声明和花括号） */
@@ -21,6 +23,22 @@ export interface ParsedNode {
   fullCode: string;
   /** 动态端口列表（从函数体中的 __ports__ 解析） */
   dynamicPorts: Array<{ id: string; label?: string }>;
+  /** 跳转配置（仅 jump 节点） */
+  jumpConfig?: {
+    mode: 'condition' | 'count';
+    targetNodeId: string;
+    maxCount?: number;
+  };
+  /** 执行配置（仅 execute 节点） */
+  executeConfig?: {
+    targetProjectId: string;
+    targetProjectName: string;
+    targetVersionId: string;
+    targetVersionNumber: number;
+    compiledFilePath: string;
+    inputMapping?: Array<{ targetField: string; sourceType: 'input' | 'vars' | 'literal'; sourceValue: string }>;
+    outputMapping?: Array<{ sourceField: string; targetType: 'vars' | 'output'; targetName: string }>;
+  };
 }
 
 /** 解析出的连接关系 */
@@ -31,21 +49,19 @@ export interface ParsedEdge {
   target: string;
   /** 源端口 ID（'default' 或分支端口名如 'fail'） */
   sourceHandle: string;
-  /** 是否是循环回边 */
-  isLoop?: boolean;
-}
-
-/** 解析出的变量 */
-export interface ParsedVar {
-  key: string;
-  value: any;
+  /** 是否是跳转回边 */
+  isJumpBack?: boolean;
+  /** 连线颜色 */
+  color?: string;
 }
 
 /** 完整解析结果 */
 export interface ParseResult {
   nodes: ParsedNode[];
   edges: ParsedEdge[];
-  vars: ParsedVar[];
+  inputSchema: IOField[];
+  outputSchema: IOField[];
+  varDeclarations: VarDeclaration[];
 }
 
 // ==================== 辅助函数 ====================
@@ -110,65 +126,85 @@ function removeComments(code: string): string {
 }
 
 /**
- * 解析 vars Map 声明
- * 匹配: const vars = new Map([["key", value], ...]);
+ * 解析 Schema 注释块
+ * 从文件顶部的 JSDoc 注释中提取 @schema-input、@schema-output、@var-declarations
  */
-function parseVarsMap(jsContent: string): ParsedVar[] {
-  const vars: ParsedVar[] = [];
-  
+function parseSchemaBlock(jsContent: string): {
+  inputSchema: IOField[];
+  outputSchema: IOField[];
+  varDeclarations: VarDeclaration[];
+} {
+  const result = {
+    inputSchema: [] as IOField[],
+    outputSchema: [] as IOField[],
+    varDeclarations: [] as VarDeclaration[]
+  };
+
   try {
-    // 匹配 const vars = new Map([...]);
-    const varsRegex = /const\s+vars\s*=\s*new\s+Map\s*\(\s*\[([\s\S]*?)\]\s*\)\s*;/;
-    const match = jsContent.match(varsRegex);
+    // 匹配包含 @schema-input 的 JSDoc 块
+    const schemaBlockRegex = /\/\*\*[\s\S]*?@schema-input[\s\S]*?\*\//;
+    const match = jsContent.match(schemaBlockRegex);
     
     if (!match) {
-      return vars;
+      return result;
     }
     
-    const content = match[1];
+    const blockContent = match[0];
     
-    // 解析键值对数组 [["key", value], ...]
-    // 使用正则匹配每个键值对
-    const pairRegex = /\[\s*["']([^"']+)["']\s*,\s*(.+?)\s*\]/g;
-    let pairMatch;
-    
-    while ((pairMatch = pairRegex.exec(content)) !== null) {
-      const key = pairMatch[1];
-      const valueStr = pairMatch[2].trim();
+    // 辅助函数：提取标记后的 JSON 内容
+    const extractJsonAfterTag = (tag: string): string => {
+      // 修改正则：只在遇到行首的 @标签 或 */ 时停止，避免JSON内容中的@符号干扰
+      const tagRegex = new RegExp(`@${tag}\\s*\\n([\\s\\S]*?)(?=\\n\\s*\\*\\s*@|\\*\\/)`);
+      const tagMatch = blockContent.match(tagRegex);
       
-      // 解析值
-      let value: any;
-      try {
-        // 尝试使用 JSON.parse (适用于数字、字符串、布尔、null、数组、对象)
-        value = JSON.parse(valueStr);
-      } catch {
-        // 如果 JSON.parse 失败，尝试其他解析方式
-        if (valueStr === 'undefined') {
-          value = undefined;
-        } else if (valueStr.startsWith('"') || valueStr.startsWith("'")) {
-          // 字符串
-          value = valueStr.slice(1, -1);
-        } else if (valueStr === 'true') {
-          value = true;
-        } else if (valueStr === 'false') {
-          value = false;
-        } else if (valueStr === 'null') {
-          value = null;
-        } else if (!isNaN(Number(valueStr))) {
-          value = Number(valueStr);
-        } else {
-          // 保留原始字符串
-          value = valueStr;
-        }
+      if (!tagMatch) {
+        return '';
       }
       
-      vars.push({ key, value });
+      // 去除每行前面的 * 前缀和空格
+      const lines = tagMatch[1].split('\n');
+      const cleanedLines = lines.map(line => {
+        // 移除行首的 * 和空格
+        return line.replace(/^\s*\*\s?/, '');
+      });
+      
+      return cleanedLines.join('').trim();
+    };
+    
+    // 解析 @schema-input
+    const inputJson = extractJsonAfterTag('schema-input');
+    if (inputJson) {
+      try {
+        result.inputSchema = JSON.parse(inputJson);
+      } catch (error) {
+        console.error('解析 @schema-input 时出错:', error);
+      }
+    }
+    
+    // 解析 @schema-output
+    const outputJson = extractJsonAfterTag('schema-output');
+    if (outputJson) {
+      try {
+        result.outputSchema = JSON.parse(outputJson);
+      } catch (error) {
+        console.error('解析 @schema-output 时出错:', error);
+      }
+    }
+    
+    // 解析 @var-declarations
+    const varDeclJson = extractJsonAfterTag('var-declarations');
+    if (varDeclJson) {
+      try {
+        result.varDeclarations = JSON.parse(varDeclJson);
+      } catch (error) {
+        console.error('解析 @var-declarations 时出错:', error);
+      }
     }
   } catch (error) {
-    console.error('解析 vars Map 时出错:', error);
+    console.error('解析 Schema 注释块时出错:', error);
   }
   
-  return vars;
+  return result;
 }
 
 /**
@@ -293,7 +329,8 @@ function parseNodeFunctions(jsContent: string): ParsedNode[] {
       // 解析动态端口
       const dynamicPorts = parseDynamicPorts(functionBody);
       
-      nodes.push({
+      // 构建基础节点对象
+      const node: ParsedNode = {
         id: functionName,
         label,
         nodeType,
@@ -301,7 +338,36 @@ function parseNodeFunctions(jsContent: string): ParsedNode[] {
         code: functionBody,
         fullCode,
         dynamicPorts
-      });
+      };
+      
+      // 如果是 jump 节点，解析跳转配置
+      if (nodeType === 'jump') {
+        const jumpModeMatch = jsdoc.match(/@jump-mode\s+(\S+)/);
+        const jumpTargetMatch = jsdoc.match(/@jump-target\s+(\S+)/);
+        const jumpCountMatch = jsdoc.match(/@jump-count\s+(\d+)/);
+        
+        node.jumpConfig = {
+          mode: (jumpModeMatch?.[1] === 'count' ? 'count' : 'condition') as 'condition' | 'count',
+          targetNodeId: jumpTargetMatch?.[1] || '',
+          maxCount: jumpCountMatch ? parseInt(jumpCountMatch[1], 10) : undefined,
+        };
+        
+        console.log(`[jsFileParser] 解析到 jump 节点 ${functionName}:`, node.jumpConfig);
+      }
+      
+      // 如果是 execute 节点，解析执行配置
+      if (nodeType === 'execute') {
+        const executeConfigMatch = jsdoc.match(/@execute-config\s+(.+)/);
+        if (executeConfigMatch) {
+          try {
+            node.executeConfig = JSON.parse(executeConfigMatch[1].trim());
+          } catch (e) {
+            console.error(`[jsFileParser] 解析 execute 节点 ${functionName} 的 @execute-config 失败:`, e);
+          }
+        }
+      }
+      
+      nodes.push(node);
     }
   } catch (error) {
     console.error('解析节点函数时出错:', error);
@@ -312,13 +378,14 @@ function parseNodeFunctions(jsContent: string): ParsedNode[] {
 
 /**
  * 从 __main__ 函数中解析连接关系
+ * 新架构：从邻接表 __graph__ 中提取边信息
  */
 function parseMainEdges(jsContent: string): ParsedEdge[] {
   const edges: ParsedEdge[] = [];
   
   try {
     // 提取 __main__ 函数体
-    const mainRegex = /function\s+__main__\s*\([^)]*\)\s*\{/;
+    const mainRegex = /async\s+function\s+__main__\s*\([^)]*\)\s*\{/;
     const mainMatch = jsContent.match(mainRegex);
     
     if (!mainMatch) {
@@ -343,8 +410,8 @@ function parseMainEdges(jsContent: string): ParsedEdge[] {
     
     const mainBody = jsContent.substring(mainStart, mainEnd);
     
-    // 解析函数调用和控制流
-    parseMainBodyEdges(mainBody, edges);
+    // 解析邻接表 __graph__
+    parseGraphEdges(mainBody, edges);
   } catch (error) {
     console.error('解析 __main__ 连接关系时出错:', error);
   }
@@ -353,355 +420,177 @@ function parseMainEdges(jsContent: string): ParsedEdge[] {
 }
 
 /**
- * 解析 __main__ 函数体中的边
- * 递归处理嵌套结构（if/while 块）
+ * 从邻接表 __graph__ 中解析边
  */
-function parseMainBodyEdges(
-  body: string,
-  edges: ParsedEdge[],
-  context: { prevNode?: string; inLoop?: boolean; loopSource?: string } = {}
-): void {
-  // 查找所有节点函数调用
-  // 匹配: await functionName() 或 const __r_xxx__ = await functionName()
-  const callRegex = /(?:const\s+(__r_\w+)\s*=\s*)?await\s+(\w+)\s*\(\s*\)/g;
-  
-  // 匹配 __nodeStart__ 调用来识别 event-start 节点
-  // 匹配: await __nodeStart__("nodeId", "label")
-  const nodeStartRegex = /await\s+__nodeStart__\s*\(\s*["'](\w+)["']/g;
-  
-  // 查找所有 if (__port__ === "xxx") 块
-  const portCheckRegex = /if\s*\(\s*__port__\s*===\s*["'](\w+)["']\s*\)/g;
-  
-  // 查找 while (true) 循环
-  const whileRegex = /while\s*\(\s*true\s*\)\s*\{/g;
-  
-  // 收集所有关键位置
-  interface Position {
-    type: 'call' | 'portCheck' | 'while' | 'continue' | 'break';
-    index: number;
-    data?: any;
-  }
-  
-  const positions: Position[] = [];
-  
-  // 收集通过 __nodeStart__ 调用识别的节点（用于 event-start 等不直接调用函数的节点）
-  // 这些节点在 __main__ 中以 __nodeStart__("nodeId", "label") 的形式出现
-  let nodeStartMatch;
-  while ((nodeStartMatch = nodeStartRegex.exec(body)) !== null) {
-    const nodeId = nodeStartMatch[1];
+function parseGraphEdges(mainBody: string, edges: ParsedEdge[]): void {
+  try {
+    // 匹配 const __graph__ = { ... };
+    const graphRegex = /const\s+__graph__\s*=\s*\{/;
+    const graphMatch = mainBody.match(graphRegex);
     
-    // 检查这个 nodeId 对应的节点是否有直接的函数调用
-    // 如果有 await nodeId() 调用，则跳过（后面会被 callRegex 捕获）
-    const directCallPattern = new RegExp(`await\\s+${nodeId}\\s*\\(`);
-    if (directCallPattern.test(body)) {
-      continue;
+    if (!graphMatch) {
+      console.warn('[parseGraphEdges] 未找到 __graph__ 对象');
+      return;
     }
     
-    positions.push({
-      type: 'call',
-      index: nodeStartMatch.index,
-      data: { varName: undefined, functionName: nodeId, match: nodeStartMatch[0] }
-    });
-  }
-  
-  // 收集函数调用
-  let callMatch;
-  while ((callMatch = callRegex.exec(body)) !== null) {
-    const varName = callMatch[1];
-    const functionName = callMatch[2];
+    // 找到 __graph__ 对象的开始位置
+    const graphStart = graphMatch.index! + graphMatch[0].length;
     
-    // 排除运行时函数
-    if (functionName.startsWith('__')) {
-      continue;
+    // 使用花括号计数找到 __graph__ 对象的结束位置
+    let braceCount = 1;
+    let graphEnd = graphStart;
+    
+    for (let i = graphStart; i < mainBody.length; i++) {
+      if (mainBody[i] === '{') {
+        braceCount++;
+      } else if (mainBody[i] === '}') {
+        braceCount--;
+        if (braceCount === 0) {
+          graphEnd = i;
+          break;
+        }
+      }
     }
     
-    positions.push({
-      type: 'call',
-      index: callMatch.index,
-      data: { varName, functionName, match: callMatch[0] }
+    const graphContent = mainBody.substring(graphStart, graphEnd);
+    
+    // 解析每个节点条目
+    // 格式: "nodeId": { fn: ..., label: "...", next: "...", routes: {...}, jump: {...} },
+    parseGraphEntries(graphContent, edges);
+  } catch (error) {
+    console.error('[parseGraphEdges] 解析邻接表时出错:', error);
+  }
+}
+
+/**
+ * 解析 __graph__ 对象中的所有节点条目
+ */
+function parseGraphEntries(graphContent: string, edges: ParsedEdge[]): void {
+  // 手动解析每个节点条目，因为条目可能包含嵌套对象
+  let i = 0;
+  
+  while (i < graphContent.length) {
+    // 跳过空白字符
+    while (i < graphContent.length && /\s/.test(graphContent[i])) {
+      i++;
+    }
+    
+    if (i >= graphContent.length) break;
+    
+    // 查找节点 ID（支持带引号 "nodeId": 和不带引号 nodeId: 两种格式）
+    let nodeId = '';
+    
+    if (graphContent[i] === '"') {
+      // 带引号的格式: "nodeId":
+      const nodeIdStart = i + 1;
+      const nodeIdEnd = graphContent.indexOf('"', nodeIdStart);
+      
+      if (nodeIdEnd === -1) break;
+      
+      nodeId = graphContent.substring(nodeIdStart, nodeIdEnd);
+      i = nodeIdEnd + 1;
+    } else {
+      // 不带引号的格式: nodeId:
+      const match = graphContent.substring(i).match(/^(\w+)\s*:/);
+      if (!match) {
+        i++;
+        continue;
+      }
+      nodeId = match[1];
+      i += match[0].length;
+    }
+    
+    // 查找冒号后的左花括号
+    while (i < graphContent.length && graphContent[i] !== '{') {
+      i++;
+    }
+    
+    if (i >= graphContent.length) break;
+    
+    const entryStart = i + 1; // 移到花括号后
+    
+    // 使用花括号计数找到条目结束
+    let braceCount = 1;
+    let entryEnd = entryStart;
+    
+    for (let j = entryStart; j < graphContent.length; j++) {
+      if (graphContent[j] === '{') {
+        braceCount++;
+      } else if (graphContent[j] === '}') {
+        braceCount--;
+        if (braceCount === 0) {
+          entryEnd = j;
+          break;
+        }
+      }
+    }
+    
+    const entryContent = graphContent.substring(entryStart, entryEnd);
+    
+    // 解析该条目的边
+    parseNodeEntry(nodeId, entryContent, edges);
+    
+    // 移动到下一个条目
+    i = entryEnd + 1;
+  }
+}
+
+/**
+ * 解析单个节点条目中的边信息
+ */
+function parseNodeEntry(nodeId: string, entryContent: string, edges: ParsedEdge[]): void {
+  // 1. 解析 next 字段 (支持带引号和不带引号两种格式)
+  const nextMatch = entryContent.match(/next:\s*"?(\w+)"?/);
+  if (nextMatch && nextMatch[1] && nextMatch[1] !== 'null') {
+    edges.push({
+      source: nodeId,
+      target: nextMatch[1],
+      sourceHandle: 'default'
     });
   }
   
-  // 收集端口检查
-  let portMatch;
-  while ((portMatch = portCheckRegex.exec(body)) !== null) {
-    positions.push({
-      type: 'portCheck',
-      index: portMatch.index,
-      data: { port: portMatch[1] }
-    });
-  }
-  
-  // 收集循环
-  let whileMatch;
-  while ((whileMatch = whileRegex.exec(body)) !== null) {
-    positions.push({
-      type: 'while',
-      index: whileMatch.index,
-      data: {}
-    });
-  }
-  
-  // 收集 continue 和 break
-  const continueRegex = /\bcontinue\s*;/g;
-  const breakRegex = /\bbreak\s*;/g;
-  
-  let continueMatch;
-  while ((continueMatch = continueRegex.exec(body)) !== null) {
-    positions.push({
-      type: 'continue',
-      index: continueMatch.index,
-      data: {}
-    });
-  }
-  
-  let breakMatch;
-  while ((breakMatch = breakRegex.exec(body)) !== null) {
-    positions.push({
-      type: 'break',
-      index: breakMatch.index,
-      data: {}
-    });
-  }
-  
-  // 按位置排序
-  positions.sort((a, b) => a.index - b.index);
-  
-  // 处理简单的顺序执行
-  const calls = positions.filter(p => p.type === 'call');
-  
-  if (calls.length > 0 && positions.every(p => p.type === 'call')) {
-    // 纯顺序执行，没有分支和循环
-    for (let i = 0; i < calls.length - 1; i++) {
-      const source = calls[i].data.functionName;
-      const target = calls[i + 1].data.functionName;
+  // 2. 解析 routes 字段 (支持带引号和不带引号两种格式)
+  const routesMatch = entryContent.match(/routes:\s*\{([^}]+)\}/);
+  if (routesMatch) {
+    const routesContent = routesMatch[1];
+    // 匹配 "portId": "targetId" 或 portId: targetId
+    const routeRegex = /"?(\w+)"?\s*:\s*"?(\w+)"?/g;
+    let routeMatch;
+    
+    while ((routeMatch = routeRegex.exec(routesContent)) !== null) {
+      const port = routeMatch[1];
+      const target = routeMatch[2];
+      
+      // 跳过 fn, label 等非路由字段
+      if (port === 'fn' || port === 'label' || port === 'next' || port === 'jump' || port === 'mode' || port === 'maxCount') {
+        continue;
+      }
       
       edges.push({
-        source,
-        target,
-        sourceHandle: 'default'
+        source: nodeId,
+        target: target,
+        sourceHandle: port
       });
     }
-    return;
   }
   
-  // 处理复杂的控制流
-  let prevCall: string | undefined = context.prevNode;
-  
-  for (let i = 0; i < positions.length; i++) {
-    const pos = positions[i];
-    
-    if (pos.type === 'call') {
-      const functionName = pos.data.functionName;
-      const varName = pos.data.varName;
-      
-      // 检查是否是带返回值的调用（可能有分支）
-      if (varName) {
-        // 先创建从前一个节点到当前节点的边
-        if (prevCall) {
-          edges.push({
-            source: prevCall,
-            target: functionName,
-            sourceHandle: 'default'
-          });
-        }
-        
-        // 查找后续的 if (__port__ === "xxx") 块
-        const portChecks: Array<{ port: string; block: string }> = [];
-        let defaultBlock = '';
-        
-        // 简单解析：查找紧跟的 if (__r_xxx__ !== undefined && __r_xxx__ !== "default") 块
-        const afterCall = body.substring(pos.index + pos.data.match.length);
-        const branchCheckRegex = new RegExp(`if\\s*\\(\\s*${varName}\\s*!==\\s*undefined\\s*&&\\s*${varName}\\s*!==\\s*["']default["']\\s*\\)\\s*\\{`);
-        const branchMatch = afterCall.match(branchCheckRegex);
-        
-        if (branchMatch) {
-          // 提取分支块
-          const branchStart = branchMatch.index! + branchMatch[0].length;
-          const branchBlock = extractBlock(afterCall, branchStart);
-          
-          // 从分支块中提取各个端口的处理
-          const portIfRegex = /if\s*\(\s*__port__\s*===\s*["'](\w+)["']\s*\)\s*\{/g;
-          let portIfMatch;
-          
-          while ((portIfMatch = portIfRegex.exec(branchBlock)) !== null) {
-            const port = portIfMatch[1];
-            const portBlockStart = portIfMatch.index + portIfMatch[0].length;
-            const portBlock = extractBlock(branchBlock, portBlockStart);
-            portChecks.push({ port, block: portBlock });
-          }
-          
-          // 提取 else 块（default 路径）
-          const elseMatch = afterCall.match(/\}\s*else\s*\{/);
-          if (elseMatch) {
-            const elseStart = elseMatch.index! + elseMatch[0].length;
-            defaultBlock = extractBlock(afterCall, elseStart);
-          }
-        }
-        
-        // 为每个端口创建边
-        for (const { port, block } of portChecks) {
-          const targetCalls = extractFunctionCalls(block);
-          
-          for (const target of targetCalls) {
-            edges.push({
-              source: functionName,
-              target,
-              sourceHandle: port,
-              isLoop: context.inLoop && port === 'loop'
-            });
-          }
-        }
-        
-        // 处理 default 路径
-        if (defaultBlock) {
-          const targetCalls = extractFunctionCalls(defaultBlock);
-          
-          for (const target of targetCalls) {
-            edges.push({
-              source: functionName,
-              target,
-              sourceHandle: 'default'
-            });
-          }
-        } else if (!branchMatch) {
-          // 如果没有分支检查块，查找下一个函数调用并创建 default 边
-          const remainingBody = body.substring(pos.index + pos.data.match.length);
-          const nextCallMatch = remainingBody.match(/await\s+(\w+)\s*\(\s*\)/);
-          
-          if (nextCallMatch) {
-            const nextFunctionName = nextCallMatch[1];
-            if (!nextFunctionName.startsWith('__')) {
-              edges.push({
-                source: functionName,
-                target: nextFunctionName,
-                sourceHandle: 'default'
-              });
-            }
-          }
-        }
-        
-        prevCall = functionName;
-      } else {
-        // 无返回值的简单调用
-        if (prevCall) {
-          edges.push({
-            source: prevCall,
-            target: functionName,
-            sourceHandle: 'default'
-          });
-        }
-        
-        prevCall = functionName;
-      }
-    } else if (pos.type === 'while') {
-      // 处理循环
-      const whileStart = pos.index + body.substring(pos.index).indexOf('{') + 1;
-      const whileBlock = extractBlock(body, whileStart);
-      const whileEnd = whileStart + whileBlock.length;  // 绝对位置
-      
-      // 查找循环块中的第一个节点函数调用（循环节点本身）
-      const firstCall = extractFunctionCalls(whileBlock)[0];
-      
-      if (firstCall && prevCall) {
-        edges.push({
-          source: prevCall,
-          target: firstCall,
-          sourceHandle: 'default'
-        });
-      }
-      
-      // 解析while循环体中的端口路由
-      // 查找 if (__port__ === "xxx") 块
-      const portCheckRegex = /if\s*\(\s*__port__\s*===\s*["'](\w+)["']\s*\)\s*\{/g;
-      let portMatch;
-      
-      while ((portMatch = portCheckRegex.exec(whileBlock)) !== null) {
-        const port = portMatch[1];
-        const portBlockStart = portMatch.index + portMatch[0].length;
-        const portBlock = extractBlock(whileBlock, portBlockStart);
-        
-        // 提取该端口块中的目标节点
-        const targetCalls = extractFunctionCalls(portBlock);
-        
-        for (const targetCall of targetCalls) {
-          if (firstCall) {
-            edges.push({
-              source: firstCall,
-              target: targetCall,
-              sourceHandle: port,
-              isLoop: port === 'loop' // 标记loop端口
-            });
-          }
-        }
-      }
-      
-      // 查找循环后的第一个调用（退出循环后的节点）
-      const afterWhileStart = pos.index + whileBlock.length + 100;
-      const afterWhile = body.substring(afterWhileStart);
-      const afterCalls = extractFunctionCalls(afterWhile);
-      
-      if (afterCalls.length > 0 && firstCall) {
-        // 从循环节点到循环后的调用（exit 边）
-        edges.push({
-          source: firstCall,
-          target: afterCalls[0],
-          sourceHandle: 'exit'
-        });
-      }
-      
-      // 跳过while块内的所有positions，避免重复处理
-      // whileEnd 是while块结束的绝对位置
-      while (i + 1 < positions.length && positions[i + 1].index < whileEnd) {
-        i++;
-      }
-      
-      prevCall = firstCall;
+  // 3. 解析 jump 字段（jumpBack 边）(支持带引号和不带引号两种格式)
+  const jumpMatch = entryContent.match(/jump:\s*\{\s*target:\s*"?(\w*)"?/);
+  if (jumpMatch) {
+    const target = jumpMatch[1];
+    // 只有 target 不为空时才创建边
+    if (target) {
+      edges.push({
+        source: nodeId,
+        target: target,
+        sourceHandle: 'jumpBack',
+        isJumpBack: true,
+        color: '#f59e0b'  // 跳转回边的默认颜色
+      });
     }
   }
 }
 
-/**
- * 提取代码块（匹配花括号）
- */
-function extractBlock(text: string, startIndex: number): string {
-  let braceCount = 1;
-  let endIndex = startIndex;
-  
-  for (let i = startIndex; i < text.length; i++) {
-    if (text[i] === '{') {
-      braceCount++;
-    } else if (text[i] === '}') {
-      braceCount--;
-      if (braceCount === 0) {
-        endIndex = i;
-        break;
-      }
-    }
-  }
-  
-  return text.substring(startIndex, endIndex);
-}
-
-/**
- * 从代码块中提取所有节点函数调用
- */
-function extractFunctionCalls(block: string): string[] {
-  const calls: string[] = [];
-  const callRegex = /await\s+(\w+)\s*\(\s*\)/g;
-  let match;
-  
-  while ((match = callRegex.exec(block)) !== null) {
-    const functionName = match[1];
-    
-    // 排除运行时函数
-    if (!functionName.startsWith('__')) {
-      calls.push(functionName);
-    }
-  }
-  
-  return calls;
-}
 
 // ==================== 主函数 ====================
 
@@ -712,14 +601,16 @@ function extractFunctionCalls(block: string): string[] {
  */
 export function parseJsFile(jsContent: string): ParseResult {
   try {
-    const vars = parseVarsMap(jsContent);
+    const { inputSchema, outputSchema, varDeclarations } = parseSchemaBlock(jsContent);
     const nodes = parseNodeFunctions(jsContent);
     const edges = parseMainEdges(jsContent);
     
     return {
       nodes,
       edges,
-      vars
+      inputSchema,
+      outputSchema,
+      varDeclarations
     };
   } catch (error) {
     console.error('解析 JS 文件时出错:', error);
@@ -728,7 +619,9 @@ export function parseJsFile(jsContent: string): ParseResult {
     return {
       nodes: [],
       edges: [],
-      vars: []
+      inputSchema: [],
+      outputSchema: [],
+      varDeclarations: []
     };
   }
 }

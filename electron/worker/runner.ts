@@ -20,12 +20,33 @@
 import { parentPort } from 'worker_threads';
 import * as vm from 'vm';
 
+// ─── 自定义 fetch（解决 undici 默认 5 分钟超时问题） ────────────
+// Node.js 内置 fetch 基于 undici，其默认 bodyTimeout 和 headersTimeout 为 300_000ms（5分钟）。
+// 对于长时间运行的 LLM 请求等场景，需要将超时大幅延长。
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { Agent: UndiciAgent } = require('undici');
+const longTimeoutAgent = new UndiciAgent({
+  bodyTimeout: 72 * 60 * 60 * 1000,    // 72 小时
+  headersTimeout: 72 * 60 * 60 * 1000, // 72 小时
+  connect: { timeout: 60 * 1000 },      // 连接超时 60 秒
+});
+
+/**
+ * 自定义 fetch，使用长超时的 undici Agent 作为 dispatcher。
+ * 用户代码中的 signal（AbortController）仍然有效。
+ */
+function longTimeoutFetch(input: any, init?: any): Promise<Response> {
+  const options: any = { ...(init || {}), dispatcher: longTimeoutAgent };
+  return fetch(input, options);
+}
+
 // ─── 类型定义 ────────────
 
 interface RunnerStartMessage {
   type: 'start';
   jsCode: string;
   threadId: string;
+  inputParams?: Record<string, any>;
 }
 
 interface RunnerStopMessage {
@@ -57,6 +78,19 @@ type RunnerOutMessage =
       threadId: string;
       nodeId: string;
       output: Record<string, any>;
+    }
+  | {
+      type: 'stream-write';
+      threadId: string;
+      nodeId: string | null;
+      nodeName: string;
+      text: string;
+    }
+  | {
+      type: 'stream-end';
+      threadId: string;
+      nodeId: string | null;
+      nodeName: string;
     }
   | {
       type: 'completed';
@@ -136,6 +170,7 @@ function sendLog(
  */
 function createSharedContext(
   threadId: string,
+  inputParams: Record<string, any> = {},
 ): vm.Context {
   // ─── 节点上下文追踪（用于 console 代理） ────────────
   let sandboxCurrentNodeId: string | null = null;
@@ -192,12 +227,37 @@ function createSharedContext(
   };
 
   /**
+   * 流式写入 hook
+   * JS 文件中的 __streamWrite__ 会检查并调用此函数
+   */
+  const __onStreamWrite__ = (nodeId: string | null, nodeName: string, text: string) => {
+    send({ type: 'stream-write', nodeId, nodeName, text, threadId });
+  };
+
+  /**
+   * 流式写入结束 hook
+   * JS 文件中的 __streamEnd__ 会检查并调用此函数
+   */
+  const __onStreamEnd__ = (nodeId: string | null, nodeName: string) => {
+    send({ type: 'stream-end', nodeId, nodeName, threadId });
+  };
+
+  /**
    * 停止信号检查（由 JS 文件中的运行时 API 调用）
    */
   const __checkStoppedFromRunner__ = () => {
     if (stopped) {
       throw new StopSignal();
     }
+  };
+
+  /**
+   * 执行子工作流 hook
+   * JS 文件中的 __executeSubflow__ 会检查并调用此函数
+   */
+  const __onExecuteSubflow__ = async (compiledFilePath: string, subInput: Record<string, any>) => {
+    // 初始调用栈为空
+    return executeSubflowInSandbox(compiledFilePath, subInput, threadId, '主流程', new Set<string>());
   };
 
   // 创建 module 和 exports 对象（模拟 CommonJS 环境）
@@ -300,8 +360,11 @@ function createSharedContext(
 
     // 现代 Node.js API
     AbortController: AbortController,
-    fetch: fetch,
+    fetch: longTimeoutFetch,
     global: undefined, // 避免访问真实 global
+
+    // 输入参数（供 JS 文件中的 input 变量使用）
+    __inputParams__: inputParams,
 
     // Hook 函数（供 JS 文件中的运行时 API 调用）
     __onNodeStart__,
@@ -310,16 +373,179 @@ function createSharedContext(
     __onNodeSkip__,
     __onLog__,
     __onNodeOutput__,
+    __onStreamWrite__,
+    __onStreamEnd__,
     __checkStoppedFromRunner__,
+    __onExecuteSubflow__,
   };
 
   return vm.createContext(contextObj);
 }
 
+// ─── 子工作流执行 ────────────
+
+/**
+ * 为子工作流创建独立的 vm.Context
+ * 子工作流在隔离的沙箱中执行，日志带前缀转发到父工作流
+ */
+function createSubflowContext(
+  threadId: string,
+  subInputParams: Record<string, any>,
+  parentLabel: string,
+  callStack: Set<string>,
+): vm.Context {
+  // 子工作流日志前缀
+  const logPrefix = `[子流程:${parentLabel}]`;
+  
+  // 子工作流的 console 代理
+  const subConsole = {
+    log: (...args: any[]) => {
+      const msg = args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+      sendLog(null, logPrefix, 'log', msg);
+    },
+    warn: (...args: any[]) => {
+      const msg = args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+      sendLog(null, logPrefix, 'warn', msg);
+    },
+    error: (...args: any[]) => {
+      const msg = args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+      sendLog(null, logPrefix, 'error', msg);
+    },
+    info: (...args: any[]) => {
+      const msg = args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+      sendLog(null, logPrefix, 'info', msg);
+    },
+  };
+  
+  // 子工作流的 hook 函数（简化版，只转发日志）
+  const __onNodeStart__ = async (_nodeId: string, label: string) => {
+    sendLog(null, logPrefix, 'info', `节点开始: ${label}`, true);
+  };
+  const __onNodeComplete__ = (_nodeId: string) => {};
+  const __onNodeError__ = (_nodeId: string) => {};
+  const __onNodeSkip__ = (_nodeId: string) => {};
+  const __onLog__ = (nodeId: string | null, label: string, level: string, message: string, isSystem: boolean = false) => {
+    sendLog(nodeId, `${logPrefix} ${label}`, level, message, isSystem);
+  };
+  const __onNodeOutput__ = (_nodeId: string, _output: Record<string, any>) => {};
+  const __onStreamWrite__ = (nodeId: string | null, nodeName: string, text: string) => {
+    send({ type: 'stream-write', nodeId, nodeName: `${logPrefix} ${nodeName}`, text, threadId });
+  };
+  const __onStreamEnd__ = (nodeId: string | null, nodeName: string) => {
+    send({ type: 'stream-end', nodeId, nodeName: `${logPrefix} ${nodeName}`, threadId });
+  };
+  const __checkStoppedFromRunner__ = () => {
+    if (stopped) {
+      throw new StopSignal();
+    }
+  };
+  
+  // 子工作流也支持嵌套调用子工作流（带循环检测）
+  const __onExecuteSubflow__ = async (compiledFilePath: string, subInput: Record<string, any>) => {
+    return executeSubflowInSandbox(compiledFilePath, subInput, threadId, parentLabel, callStack);
+  };
+
+  const subModule = { exports: {} as any };
+  const subRequire = require;
+
+  const contextObj: any = {
+    require: subRequire,
+    module: subModule,
+    exports: subModule.exports,
+    __filename: 'subflow.js',
+    __dirname: process.cwd(),
+    Buffer, URL, URLSearchParams, TextEncoder, TextDecoder,
+    console: subConsole,
+    process,
+    setTimeout, setInterval, clearTimeout, clearInterval, setImmediate, clearImmediate,
+    Promise, Error, TypeError, RangeError, SyntaxError, ReferenceError,
+    Math, Date, RegExp, Array, Object, String, Number, Boolean,
+    Set, Map, WeakSet, WeakMap, Symbol, JSON,
+    parseInt, parseFloat, isNaN, isFinite,
+    decodeURI, decodeURIComponent, encodeURI, encodeURIComponent,
+    AbortController, fetch: longTimeoutFetch,
+    global: undefined,
+    __inputParams__: subInputParams,
+    __onNodeStart__,
+    __onNodeComplete__,
+    __onNodeError__,
+    __onNodeSkip__,
+    __onLog__,
+    __onNodeOutput__,
+    __onStreamWrite__,
+    __onStreamEnd__,
+    __checkStoppedFromRunner__,
+    __onExecuteSubflow__,
+  };
+
+  return vm.createContext(contextObj);
+}
+
+/** 最大嵌套深度 */
+const MAX_SUBFLOW_DEPTH = 5;
+
+/**
+ * 在独立沙箱中执行子工作流
+ */
+async function executeSubflowInSandbox(
+  compiledFilePath: string,
+  subInputParams: Record<string, any>,
+  threadId: string,
+  parentLabel: string,
+  callStack: Set<string>,
+): Promise<Record<string, any>> {
+  // 循环调用检测
+  if (callStack.has(compiledFilePath)) {
+    throw new Error(`检测到循环调用: ${Array.from(callStack).join(' → ')} → ${compiledFilePath}`);
+  }
+  
+  // 嵌套深度检测
+  if (callStack.size >= MAX_SUBFLOW_DEPTH) {
+    throw new Error(`子工作流嵌套深度超过限制(${MAX_SUBFLOW_DEPTH}): ${Array.from(callStack).join(' → ')}`);
+  }
+
+  // 读取子工作流 JS 文件
+  const fs = require('fs');
+  const pathModule = require('path');
+  const projectsDir = process.env.PROJECTS_DIR || process.cwd();
+  const resolvedPath = pathModule.resolve(projectsDir, compiledFilePath);
+
+  if (!fs.existsSync(resolvedPath)) {
+    throw new Error(`子工作流文件不存在: ${resolvedPath}`);
+  }
+
+  const subJsCode = fs.readFileSync(resolvedPath, 'utf-8');
+
+  // 更新调用栈
+  const newCallStack = new Set(callStack);
+  newCallStack.add(compiledFilePath);
+
+  // 通知开始执行子工作流
+  sendLog(null, `[子流程:${parentLabel}]`, 'info', `开始执行子工作流: ${compiledFilePath}`, true);
+
+  // 创建子工作流沙箱
+  const subContext = createSubflowContext(threadId, subInputParams, parentLabel, newCallStack);
+
+  // 执行子工作流 JS 代码
+  const subScript = new vm.Script(subJsCode, { filename: resolvedPath });
+  subScript.runInContext(subContext);
+
+  // 调用子工作流的 __main__ 函数
+  const mainCallScript = new vm.Script(
+    '(async () => { await __main__(); return { output: (typeof output !== "undefined" ? output : {}), vars: (typeof vars !== "undefined" ? vars : new Map()) }; })()',
+    { filename: 'sub-main-call.js' }
+  );
+  const result = await mainCallScript.runInContext(subContext);
+
+  sendLog(null, `[子流程:${parentLabel}]`, 'info', `子工作流执行完成`, true);
+
+  return result.output || {};
+}
+
 // ─── 主执行流程 ────────────
 
 async function runFlow(config: RunnerStartMessage) {
-  const { jsCode, threadId } = config;
+  const { jsCode, threadId, inputParams } = config;
 
   currentThreadId = threadId;
   // 从 JS 代码中解析 startNodeName（如果需要的话，或者从消息中传递）
@@ -327,8 +553,8 @@ async function runFlow(config: RunnerStartMessage) {
   stopped = false;
 
   try {
-    // 1. 创建共享 vm context，注入 hook 函数
-    const sharedContext = createSharedContext(threadId);
+    // 1. 创建共享 vm context，注入 hook 函数和输入参数
+    const sharedContext = createSharedContext(threadId, inputParams || {});
 
     // 2. 执行 JS 代码（加载所有函数定义和运行时 API）
     const script = new vm.Script(jsCode, { filename: 'flow.js' });

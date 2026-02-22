@@ -1,291 +1,520 @@
+/* 覆盖层 */
 .overlay {
   position: fixed;
   top: 0;
   left: 0;
   width: 100vw;
   height: 100vh;
-  background-color: var(--bg-primary, #0d0d1a);
+  background-color: rgb(0, 0, 0);
   z-index: 1099;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
+/* 模态框 */
 .modal {
   position: fixed;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 680px;
-  max-width: 92vw;
-  max-height: 85vh;
+  width: 95vw;
+  max-width: 95vw;
+  max-height: 88vh;
   background-color: var(--bg-panel);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
   z-index: 1100;
+  overflow: hidden;
 }
 
+/* 头部 */
 .header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 16px 20px;
+  padding: 20px 24px;
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
+  background: var(--bg-secondary);
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.icon {
+  font-size: 20px;
+}
+
+.title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
 }
 
 .headerActions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 
-.downloadBtn {
+.downloadButton {
   background: none;
-  border: 1px solid var(--border-color);
-  color: var(--text-secondary);
+  border: none;
+  color: var(--text-tertiary);
+  font-size: 20px;
+  padding: 6px;
+  border-radius: 6px;
   cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  line-height: 1;
+}
+
+.downloadButton:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.closeButton {
+  background: none;
+  border: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  padding: 6px;
+  font-size: 26px;
+  line-height: 1;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  width: 32px;
+  height: 32px;
+}
+
+.closeButton:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* 内容区域 */
+.content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* 节 */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sectionTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--border-color);
+}
+
+.schemaSubtitle {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: -8px 0 8px 0;
+  font-weight: 500;
+}
+
+/* 请求信息区域 */
+.requestInfo {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.requestInfo .sectionTitle {
+  border-bottom: none;
+  padding-bottom: 0;
+  margin-bottom: -4px;
+}
+
+.requestRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 13px;
+}
+
+.requestLabel {
+  font-weight: 600;
+  color: var(--text-secondary);
+  min-width: 110px;
+  flex-shrink: 0;
+}
+
+.methodBadge {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: white;
   padding: 4px 12px;
   border-radius: 6px;
+  font-weight: 600;
   font-size: 12px;
-  transition: all 0.2s;
+  letter-spacing: 0.5px;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3);
+}
+
+.methodBadgeWs {
+  background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+  color: white;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
+}
+
+.urlBox {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 10px 14px;
+  transition: border-color 0.2s;
+}
+
+.urlBox:hover {
+  border-color: var(--accent-color);
+}
+
+.urlText {
+  flex: 1;
+  font-family: var(--font-mono, 'Consolas', 'Monaco', monospace);
+  font-size: 12px;
+  color: var(--accent-color);
+  overflow-x: auto;
   white-space: nowrap;
 }
 
-.downloadBtn:hover:not(:disabled) {
+.contentType {
+  font-family: var(--font-mono, 'Consolas', 'Monaco', monospace);
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-input);
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+}
+
+.copyIconButton {
+  background: none;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.copyIconButton:hover {
   background-color: var(--accent-color);
   color: white;
   border-color: var(--accent-color);
 }
 
-.downloadBtn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+/* Schema 表格 */
+.schemaTable {
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-secondary);
 }
 
-.title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.closeBtn {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s;
-}
-
-.closeBtn:hover {
-  background-color: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.content {
-  flex: 1;
-  overflow-y: auto;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.sectionTitle {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.subTitle {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  margin: 4px 0 2px;
-}
-
-.infoRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-}
-
-.infoLabel {
-  font-weight: 500;
-  color: var(--text-secondary);
-  min-width: 100px;
-  flex-shrink: 0;
-}
-
-.methodBadge {
-  display: inline-block;
-  background-color: rgba(52, 199, 89, 0.15);
-  color: #34c759;
-  padding: 2px 10px;
-  border-radius: 4px;
-  font-weight: 600;
-  font-size: 12px;
-  font-family: var(--font-mono);
-}
-
-.urlCode {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--accent-color);
-  background-color: var(--bg-input);
-  padding: 4px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  user-select: all;
-  transition: background-color 0.2s;
-  word-break: break-all;
-}
-
-.urlCode:hover {
-  background-color: rgba(0, 122, 255, 0.1);
-}
-
-.codeInline {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-primary);
-  background-color: var(--bg-input);
-  padding: 2px 6px;
-  border-radius: 3px;
-}
-
-.copiedHint {
-  font-size: 11px;
-  color: #34c759;
-  font-weight: 500;
-  animation: fadeIn 0.2s ease;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-/* 变量表格 */
-.varTable {
+.schemaTable table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 13px;
 }
 
-.varTable th {
+.schemaTable thead {
+  background: var(--bg-input);
+}
+
+.schemaTable th {
+  padding: 12px 16px;
   text-align: left;
-  padding: 6px 10px;
-  background-color: var(--bg-secondary);
+  font-weight: 600;
   color: var(--text-secondary);
-  font-weight: 500;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.varTable td {
-  padding: 6px 10px;
-  color: var(--text-primary);
-  border-bottom: 1px solid var(--border-color);
-  vertical-align: top;
-}
-
-.varTable td code {
-  font-family: var(--font-mono);
+  white-space: nowrap;
   font-size: 12px;
-  background-color: var(--bg-input);
-  padding: 1px 4px;
-  border-radius: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-bottom: 2px solid var(--border-color);
 }
 
-.varTable tr:last-child td {
+.schemaTable tbody tr {
+  border-bottom: 1px solid var(--border-color);
+  transition: background-color 0.2s;
+}
+
+.schemaTable tbody tr:last-child {
   border-bottom: none;
 }
 
-.emptyHint {
-  color: var(--text-tertiary);
-  font-size: 13px;
-  font-style: italic;
-  margin: 0;
+.schemaTable tbody tr:hover {
+  background-color: var(--bg-hover);
 }
 
-.loadingHint {
-  color: var(--text-tertiary);
-  text-align: center;
-  padding: 20px;
-  font-size: 14px;
+.schemaTable td {
+  padding: 12px 16px;
+  color: var(--text-primary);
+  vertical-align: middle;
 }
 
-.errorHint {
-  padding: 10px 14px;
-  background-color: rgba(255, 59, 48, 0.1);
-  border: 1px solid var(--error-color);
-  border-radius: 6px;
-  color: var(--error-color);
-  font-size: 13px;
-  text-align: center;
-}
-
-/* 代码块 */
-.codeBlockWrapper {
+.schemaTable td code {
+  font-family: var(--font-mono, 'Consolas', 'Monaco', monospace);
+  font-size: 12px;
+  color: var(--accent-color);
+  background-color: var(--bg-input);
+  padding: 3px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  overflow: hidden;
-  margin-bottom: 8px;
 }
 
-.codeBlockHeader {
+/* 协议切换标签 - 固定在 header 下方 */
+.protocolTabs {
+  display: flex;
+  gap: 0;
+  margin: 0;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  flex-shrink: 0;
+}
+
+.protocolTab {
+  flex: 1;
+  padding: 12px 20px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+
+.protocolTab:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.protocolTabActive {
+  color: var(--accent-color);
+  border-bottom-color: var(--accent-color);
+}
+
+.protocolTabActiveWs {
+  color: #818cf8;
+  border-bottom-color: #818cf8;
+}
+
+.protocolBadge {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.protocolBadgeSimple {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+}
+
+.protocolBadgeRecommend {
+  background: rgba(99, 102, 241, 0.15);
+  color: #6366f1;
+}
+
+/* 调用格式示例 */
+.examplesContainer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.exampleBlock {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.exampleHeader {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 12px;
-  background-color: var(--bg-secondary);
+  padding: 10px 16px;
+  background: var(--bg-input);
   border-bottom: 1px solid var(--border-color);
+}
+
+.exampleLabel {
+  font-size: 13px;
+  color: var(--text-primary);
+  font-weight: 600;
+  font-family: var(--font-mono, 'Consolas', 'Monaco', monospace);
+}
+
+.copyButton {
+  background: var(--accent-color);
+  border: none;
+  color: white;
   font-size: 12px;
-  color: var(--text-secondary);
+  padding: 5px 14px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.2s;
   font-weight: 500;
 }
 
-.copyBtn {
-  background: none;
-  border: 1px solid var(--border-color);
-  color: var(--text-secondary);
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.copyBtn:hover {
-  background-color: var(--bg-hover);
-  color: var(--text-primary);
-  border-color: var(--accent-color);
+.copyButton:hover {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.3);
 }
 
 .codeBlock {
   margin: 0;
-  padding: 12px 14px;
-  background-color: var(--bg-input);
+  padding: 16px;
+  background-color: var(--bg-panel);
   color: var(--text-primary);
-  font-family: var(--font-mono);
+  font-family: var(--font-mono, 'Consolas', 'Monaco', monospace);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.6;
   overflow-x: auto;
+}
+
+.codeBlock code {
+  display: block;
   white-space: pre;
-  tab-size: 2;
+}
+
+/* 响应示例 */
+.responseSection {
+  margin-top: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.responseTabs {
+  display: flex;
+  background: var(--bg-input);
+  border-bottom: 2px solid var(--border-color);
+}
+
+.responseTab {
+  padding: 10px 20px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border-bottom: 2px solid var(--accent-color);
+  margin-bottom: -2px;
+  background: var(--bg-panel);
+}
+
+.responseCode {
+  margin: 0;
+  padding: 16px;
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+  font-family: var(--font-mono, 'Consolas', 'Monaco', monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-x: auto;
+}
+
+.responseCode code {
+  display: block;
+  white-space: pre;
+}
+
+/* 滚动条样式 */
+.content::-webkit-scrollbar {
+  width: 10px;
+}
+
+.content::-webkit-scrollbar-track {
+  background: var(--bg-secondary);
+  border-radius: 10px;
+  margin: 4px;
+}
+
+.content::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 10px;
+  border: 2px solid var(--bg-panel);
+}
+
+.content::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
+}
+
+.codeBlock::-webkit-scrollbar,
+.responseCode::-webkit-scrollbar {
+  height: 8px;
+}
+
+.codeBlock::-webkit-scrollbar-track,
+.responseCode::-webkit-scrollbar-track {
+  background: var(--bg-input);
+  border-radius: 4px;
+}
+
+.codeBlock::-webkit-scrollbar-thumb,
+.responseCode::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 4px;
+}
+
+.codeBlock::-webkit-scrollbar-thumb:hover,
+.responseCode::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
 }

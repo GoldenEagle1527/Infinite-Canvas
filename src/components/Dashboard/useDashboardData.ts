@@ -70,6 +70,13 @@ export interface DashboardData {
   refresh: () => void;
 }
 
+/** WebSocket 消息格式 */
+interface WsMessage {
+  type: string;
+  data: any;
+  requestId?: string;
+}
+
 export function useDashboardData(): DashboardData {
   // 状态
   const [records, setRecords] = useState<ExecutionRecord[]>([]);
@@ -92,12 +99,13 @@ export function useDashboardData(): DashboardData {
   const [page, setPage] = useState(0);
   const pageSize = 50;
 
-  // 用于轮询间隔控制的 ref
-  const hasRunningRef = useRef(false);
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // WebSocket 引用
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const portRef = useRef<number>(3000);
 
   // 辅助函数：将后端历史记录格式转换为统一格式
-  const normalizeHistoryRecord = (r: any): ExecutionRecord => ({
+  const normalizeHistoryRecord = useCallback((r: any): ExecutionRecord => ({
     id: r.id,
     versionId: r.version_id,
     projectId: r.project_id,
@@ -112,10 +120,10 @@ export function useDashboardData(): DashboardData {
     errorMessage: r.error_message,
     logTail: r.log_tail || '',  // 从数据库中读取保存的日志预览
     callerIp: r.caller_ip || '',
-  });
+  }), []);
 
   // 辅助函数：将运行中记录格式转换为统一格式
-  const normalizeRunningRecord = (r: any): ExecutionRecord => ({
+  const normalizeRunningRecord = useCallback((r: any): ExecutionRecord => ({
     id: r.id,
     versionId: r.versionId,
     projectId: r.projectId,
@@ -130,15 +138,15 @@ export function useDashboardData(): DashboardData {
     errorMessage: r.errorMessage,
     logTail: r.logTail || '',
     callerIp: r.callerIp || '',
-  });
+  }), []);
 
-  // 加载数据的核心函数
-  const loadData = useCallback(async () => {
+  // 加载历史数据（通过 IPC 从数据库获取）
+  const loadHistoryData = useCallback(async () => {
     const api = window.electronAPI;
     if (!api) return;
 
     try {
-      // 并行加载：运行中记录 + 历史记录 + 统计 + 模块列表 + 可用日期
+      // 并行加载：历史记录 + 统计 + 模块列表 + 可用日期 + 运行中记录
       const [runningResult, historyResult, statsResult, modulesResult, datesResult] = await Promise.all([
         api.dashboardGetRunning?.() || [],
         api.dashboardGetHistory?.({
@@ -176,72 +184,176 @@ export function useDashboardData(): DashboardData {
       setStats(statsResult);
       setModules(modulesResult);
       setAvailableDates(datesResult || []);
-      hasRunningRef.current = runningRecords.length > 0;
     } catch (error) {
-      console.error('[Dashboard] Failed to load data:', error);
+      console.error('[Dashboard] Failed to load history data:', error);
     } finally {
       setIsLoading(false);
     }
-  }, [selectedModule, selectedStatus, selectedDate, page, pageSize]);
+  }, [selectedModule, selectedStatus, selectedDate, page, pageSize, normalizeHistoryRecord, normalizeRunningRecord]);
 
-  // 初始加载 + 筛选变化时重新加载
+  // 初始加载 + 筛选变化时重新加载历史数据
   useEffect(() => {
     setIsLoading(true);
-    loadData();
-  }, [loadData]);
+    loadHistoryData();
+  }, [loadHistoryData]);
 
-  // 轮询逻辑：有运行中任务时 2s，否则 10s
+  // WebSocket 消息处理
+  const handleWsMessage = useCallback((event: MessageEvent) => {
+    try {
+      const msg: WsMessage = JSON.parse(event.data);
+
+      switch (msg.type) {
+        case 'execution:created': {
+          // 新执行记录创建
+          const newRecord = normalizeRunningRecord(msg.data);
+          setRecords((prev) => {
+            // 避免重复添加
+            if (prev.some(r => r.id === newRecord.id)) return prev;
+            return [newRecord, ...prev];
+          });
+          break;
+        }
+
+        case 'execution:log-updated': {
+          // 日志更新：只更新 logTail
+          const { id, logTail } = msg.data;
+          setRecords((prev) => {
+            const index = prev.findIndex(r => r.id === id);
+            if (index === -1) return prev;
+            const newRecords = [...prev];
+            newRecords[index] = { ...newRecords[index], logTail };
+            return newRecords;
+          });
+          break;
+        }
+
+        case 'execution:completed':
+        case 'execution:failed':
+        case 'execution:cancelled': {
+          // 执行终态：更新记录状态
+          const updatedRecord = normalizeRunningRecord(msg.data);
+          setRecords((prev) => {
+            const index = prev.findIndex(r => r.id === updatedRecord.id);
+            if (index !== -1) {
+              const newRecords = [...prev];
+              newRecords[index] = updatedRecord;
+              return newRecords;
+            }
+            // 如果不存在，添加到列表开头
+            return [updatedRecord, ...prev];
+          });
+          break;
+        }
+
+        case 'stats:update': {
+          // 统计数据更新：直接覆盖
+          setStats(msg.data);
+          break;
+        }
+
+        case 'response': {
+          // WebSocket 请求的响应（get-initial-data 等）
+          if (msg.data?.running) {
+            const runningRecords = (msg.data.running as any[]).map(normalizeRunningRecord);
+            if (runningRecords.length > 0) {
+              setRecords((prev) => {
+                // 合并运行中记录（避免重复）
+                const existingIds = new Set(prev.map(r => r.id));
+                const newRunning = runningRecords.filter(r => !existingIds.has(r.id));
+                if (newRunning.length === 0) return prev;
+                return [...newRunning, ...prev];
+              });
+            }
+          }
+          if (msg.data?.stats) {
+            setStats(msg.data.stats);
+          }
+          break;
+        }
+      }
+    } catch (error) {
+      console.error('[Dashboard WS] Failed to parse message:', error);
+    }
+  }, [normalizeRunningRecord]);
+
+  // WebSocket 连接管理
   useEffect(() => {
-    const poll = () => {
-      const interval = hasRunningRef.current ? 2000 : 10000;
-      pollTimerRef.current = setTimeout(async () => {
-        await loadData();
-        poll();
-      }, interval);
+    let unmounted = false;
+
+    const connect = async () => {
+      // 获取 API 端口
+      const api = window.electronAPI;
+      if (api?.getApiPort) {
+        try {
+          const port = await api.getApiPort();
+          if (port) portRef.current = port;
+        } catch {
+          // 使用默认端口
+        }
+      }
+
+      if (unmounted) return;
+
+      // 关闭旧连接
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+
+      try {
+        const ws = new WebSocket(`ws://localhost:${portRef.current}/ws`);
+
+        ws.onopen = () => {
+          console.log('[Dashboard WS] Connected');
+          // 连接成功后，请求初始运行中数据
+          ws.send(JSON.stringify({
+            action: 'get-initial-data',
+            requestId: 'init-' + Date.now(),
+          }));
+        };
+
+        ws.onmessage = handleWsMessage;
+
+        ws.onclose = () => {
+          if (!unmounted) {
+            console.log('[Dashboard WS] Disconnected, reconnecting in 3s...');
+            // 自动重连
+            reconnectTimerRef.current = setTimeout(() => {
+              if (!unmounted) connect();
+            }, 3000);
+          }
+        };
+
+        ws.onerror = (err) => {
+          console.error('[Dashboard WS] Error:', err);
+          // onclose 会自动触发重连
+        };
+
+        wsRef.current = ws;
+      } catch (error) {
+        console.error('[Dashboard WS] Failed to connect:', error);
+        // 重试
+        if (!unmounted) {
+          reconnectTimerRef.current = setTimeout(() => {
+            if (!unmounted) connect();
+          }, 3000);
+        }
+      }
     };
 
-    poll();
+    connect();
 
     return () => {
-      if (pollTimerRef.current) {
-        clearTimeout(pollTimerRef.current);
+      unmounted = true;
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
       }
     };
-  }, [loadData]);
-
-  // 监听后端推送的执行状态更新
-  useEffect(() => {
-    const api = window.electronAPI;
-    if (!api?.onDashboardUpdate) return;
-
-    const unsubscribe = api.onDashboardUpdate((event) => {
-      // 根据事件类型处理
-      if (event.type === 'log-updated' && event.data) {
-        // 日志更新：直接更新本地状态（实时）
-        setRecords((prevRecords) => {
-          const updatedRecord = normalizeRunningRecord(event.data);
-          const index = prevRecords.findIndex(r => r.id === updatedRecord.id);
-          if (index !== -1) {
-            // 更新现有记录
-            const newRecords = [...prevRecords];
-            newRecords[index] = updatedRecord;
-            return newRecords;
-          }
-          // 如果记录不存在，添加到列表开头（新创建的记录）
-          return [updatedRecord, ...prevRecords];
-        });
-      } else if (event.type === 'created' && event.data) {
-        // 创建记录：直接添加到状态开头
-        const newRecord = normalizeRunningRecord(event.data);
-        setRecords((prevRecords) => [newRecord, ...prevRecords]);
-      } else {
-        // 其他事件（completed、failed、cancelled）重新加载数据
-        loadData();
-      }
-    });
-
-    return unsubscribe;
-  }, [loadData]);
+  }, [handleWsMessage]);
 
   // 终止执行
   const cancelExecution = useCallback(async (id: string): Promise<boolean> => {
@@ -250,15 +362,12 @@ export function useDashboardData(): DashboardData {
     
     try {
       const result = await api.dashboardCancelExecution(id);
-      if (result.success) {
-        await loadData(); // 刷新数据
-      }
       return result.success;
     } catch (error) {
       console.error('[Dashboard] Failed to cancel execution:', error);
       return false;
     }
-  }, [loadData]);
+  }, []);
 
   // 下载日志
   const downloadLog = useCallback(async (id: string): Promise<void> => {
@@ -286,8 +395,16 @@ export function useDashboardData(): DashboardData {
   // 手动刷新
   const refresh = useCallback(() => {
     setIsLoading(true);
-    loadData();
-  }, [loadData]);
+    loadHistoryData();
+    
+    // 同时通过 WebSocket 请求最新运行中数据
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({
+        action: 'get-initial-data',
+        requestId: 'refresh-' + Date.now(),
+      }));
+    }
+  }, [loadHistoryData]);
 
   return {
     records,

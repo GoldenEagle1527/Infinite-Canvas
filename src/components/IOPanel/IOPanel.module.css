@@ -1,0 +1,494 @@
+/* IOPanel 主容器 */
+.panel {
+  width: 280px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary);
+  border-right: 1px solid var(--border-color);
+  overflow: hidden;
+}
+
+/* 上下分区 */
+.section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 分隔线 */
+.divider {
+  height: 1px;
+  background: var(--border-color);
+  flex-shrink: 0;
+}
+
+/* 标题栏 */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 标题栏操作按钮组 */
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 源码按钮 */
+.sourceBtn {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: "Courier New", monospace;
+  cursor: pointer;
+  transition: all 0.2s;
+  flex-shrink: 0;
+  line-height: 1;
+  padding: 0;
+}
+
+.sourceBtn:hover {
+  background: var(--accent-color);
+  color: white;
+  border-color: var(--accent-color);
+}
+
+/* 添加按钮 */
+.addBtn {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 18px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: all 0.2s;
+  flex-shrink: 0;
+  line-height: 1;
+  padding: 0;
+}
+
+.addBtn:hover {
+  background: var(--accent-hover);
+}
+
+/* 内容区域 */
+.content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  min-height: 0;
+}
+
+/* 空状态 */
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 字段列表 */
+.fieldList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 字段卡片 */
+.fieldCard {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  overflow: visible;
+  transition: all 0.2s;
+}
+
+.fieldCard:hover {
+  border-color: var(--accent-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+/* 卡片标题栏 */
+.cardHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 8px 8px 0 0;
+}
+
+/* 标题输入框（字段名） */
+.cardTitleInput {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: border-color 0.2s;
+}
+
+.cardTitleInput:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.cardTitleInput::placeholder {
+  color: var(--text-tertiary);
+  font-weight: normal;
+}
+
+/* 类型选择器容器 */
+.typeSelector {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* 类型按钮 */
+.typeButton {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: 'Courier New', monospace;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.typeButton:hover {
+  background: transparent;
+  color: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+/* 类型选择模态框 */
+.typeModal {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 1000;
+  min-width: 160px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+}
+
+.typeModalTitle {
+  padding: 8px 12px;
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-color);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.typeOptions {
+  padding: 4px;
+}
+
+.typeOption {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.2s;
+  text-align: left;
+}
+
+.typeOption:hover {
+  background: var(--bg-tertiary);
+}
+
+.typeOptionActive {
+  background: var(--accent-color) !important;
+}
+
+.typeOptionActive .typeOptionIcon,
+.typeOptionActive .typeOptionLabel {
+  color: white;
+}
+
+.typeOptionIcon {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: 'Courier New', monospace;
+  color: var(--text-primary);
+}
+
+.typeOptionLabel {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+/* 必填复选框（移到值输入框右侧） */
+.cardRequired {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  padding: 6px 10px;
+  background: var(--bg-tertiary);
+  border-radius: 4px;
+  transition: background 0.2s;
+  flex-shrink: 0;
+}
+
+.cardRequired:hover {
+  background: var(--bg-primary);
+}
+
+.cardRequired input[type="checkbox"] {
+  cursor: pointer;
+}
+
+/* 删除按钮 */
+.cardDeleteBtn {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--text-tertiary);
+  font-size: 20px;
+  font-weight: 300;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.cardDeleteBtn:hover {
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+}
+
+/* 卡片内容区 */
+.cardBody {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 卡片字段容器 */
+.cardField {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 卡片行（用于水平布局） */
+.cardRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 卡片输入框 */
+.cardInput {
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 13px;
+  transition: border-color 0.2s;
+}
+
+.cardInput:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.cardInput::placeholder {
+  color: var(--text-tertiary);
+}
+
+/* 卡片文本域 */
+.cardTextarea {
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: inherit;
+  line-height: 1.4;
+  resize: none;
+  transition: border-color 0.2s;
+}
+
+.cardTextarea:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.cardTextarea::placeholder {
+  color: var(--text-tertiary);
+}
+
+/* ====== 源码编辑器样式 ====== */
+
+.sourceEditor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+}
+
+.sourceTextarea {
+  flex: 1;
+  width: 100%;
+  min-height: 200px;
+  padding: 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-family: "Courier New", "Consolas", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+}
+
+.sourceTextarea:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.sourceError {
+  padding: 8px 12px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 4px;
+  color: #ef4444;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sourceActions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.sourceBtnApply,
+.sourceBtnCancel {
+  padding: 6px 16px;
+  border: none;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.sourceBtnApply {
+  background: var(--accent-color);
+  color: white;
+}
+
+.sourceBtnApply:hover {
+  background: var(--accent-hover);
+}
+
+.sourceBtnCancel {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+.sourceBtnCancel:hover {
+  background: var(--bg-secondary);
+}
+
+/* 滚动条样式 */
+.content::-webkit-scrollbar,
+.sourceTextarea::-webkit-scrollbar {
+  width: 6px;
+}
+
+.content::-webkit-scrollbar-track,
+.sourceTextarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.content::-webkit-scrollbar-thumb,
+.sourceTextarea::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 3px;
+}
+
+.content::-webkit-scrollbar-thumb:hover,
+.sourceTextarea::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.3);
+}

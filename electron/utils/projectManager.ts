@@ -1,8 +1,10 @@
 import * as fs from 'fs/promises';
+import * as fsSync from 'fs';
 import * as path from 'path';
 import { app } from 'electron';
 import * as versionRepo from '../db/versionRepository';
 import { getDatabase } from '../db/database';
+import { invalidateSourceCodeCache } from '../api/workflowRouter';
 
 // 类型定义（由于 electron 代码不能直接 import src/types，需要在此文件中重新定义或使用兼容方式）
 // 注意：在 tsconfig.electron.json 中，src/types 可能不在编译范围内
@@ -61,14 +63,29 @@ function generateInitialFlowJs(): string {
 "use strict";
 
 // ${separator}
-// 变量池
+// Schema & Declarations
 // ${separator}
 
-const vars = new Map([]);
+/**
+ * @schema-input
+ * []
+ * @schema-output
+ * []
+ * @var-declarations
+ * []
+ */
 
 // ${separator}
 // 运行时 API
 // ${separator}
+
+// ==================== IO & Variables ====================
+
+const input = Object.freeze(typeof __inputParams__ !== "undefined" ? __inputParams__ : {});
+const output = {};
+const vars = new Map([]);
+
+// ==================== End IO & Variables ====================
 
 // ==================== Runtime API ====================
 // 这些函数提供执行控制、日志和节点生命周期管理功能
@@ -233,7 +250,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = { __main__, vars };
+module.exports = { __main__, input, output, vars };
 `;
 }
 
@@ -510,11 +527,9 @@ interface WorkflowVersion {
   versionNumber: number;
   description: string;
   publishedAt: string;
-  snapshot: {
-    nodes: any[];
-    edges: any[];
-    environmentVariables: any[];
-  };
+  jsFileContent: string;
+  inputSchema?: any[];
+  outputSchema?: any[];
 }
 
 /**
@@ -530,12 +545,6 @@ async function ensureVersionsDirectory(projectsDir: string, projectId: string): 
   return versionsPath;
 }
 
-/**
- * 生成版本 ID
- */
-function generateVersionId(projectId: string, versionNumber: number): string {
-  return `wf-${projectId}-v${versionNumber}`;
-}
 
 /**
  * 获取下一个版本号（非并发安全，仅用于查询）
@@ -552,146 +561,137 @@ export async function getNextVersionNumber(
 }
 
 /**
- * 获取项目的版本列表（优化：仅返回元数据，不读取 snapshot）
+ * 获取项目的版本列表（包含 jsFileContent 和 schema 元数据用于版本还原和 API 文档）
+ * 新架构：从数据库读取版本信息和 schema，从 .js 文件读取内容
  */
 export async function listVersions(
-  _projectsDir: string,
+  projectsDir: string,
   projectId: string
-): Promise<Array<{
-  id: string;
-  projectId: string;
-  versionNumber: number;
-  description: string;
-  publishedAt: string;
-  hasCompiled: boolean;
-}>> {
+): Promise<WorkflowVersion[]> {
   if (!validateProjectId(projectId)) {
     throw new Error(`Invalid project ID: ${projectId}`);
   }
   
   const records = versionRepo.listVersionsByProject(projectId);
   
-  // 只返回元数据，不读取 snapshot 文件
-  return records.map(record => ({
-    id: record.id,
-    projectId: record.project_id,
-    versionNumber: record.version_number,
-    description: record.description,
-    publishedAt: record.published_at,
-    hasCompiled: record.compiled_path !== null,
-  }));
+  // 读取每个版本的 JS 文件内容和 schema
+  const versions: WorkflowVersion[] = [];
+  
+  for (const record of records) {
+    try {
+      // 将相对路径转换为绝对路径
+      const snapshotAbsolutePath = path.join(projectsDir, record.snapshot_path);
+      // 从 snapshot_path（指向 .js 文件）读取内容
+      const jsFileContent = await fs.readFile(snapshotAbsolutePath, 'utf-8');
+      
+      // 解析数据库中的 schema 元数据
+      const inputSchema = record.input_schema_meta
+        ? JSON.parse(record.input_schema_meta)
+        : [];
+      const outputSchema = record.output_schema_meta
+        ? JSON.parse(record.output_schema_meta)
+        : [];
+      
+      const version: WorkflowVersion = {
+        id: record.id,
+        projectId: record.project_id,
+        versionNumber: record.version_number,
+        description: record.description,
+        publishedAt: record.published_at,
+        jsFileContent,
+        inputSchema,
+        outputSchema,
+      };
+      
+      versions.push(version);
+    } catch (error) {
+      console.warn(`Failed to read version ${record.id}:`, error);
+      // 如果读取失败，跳过该版本
+    }
+  }
+  
+  return versions;
 }
 
 /**
- * 保存新版本（不包含编译）
+ * 从 JS 文件内容中解析 schema 元数据
+ * 解析 @schema-input 和 @schema-output 注释（支持跨行）
+ * 注意：使用具体的标签名作为终止符，避免JSON内容中的@符号干扰
+ */
+function parseSchemaFromJs(jsContent: string): {
+  inputSchemaMeta: any[];
+  outputSchemaMeta: any[];
+} {
+  // 匹配 @schema-input 后面的内容，直到遇到下一个标签或注释块结束
+  // 使用 \n\s*\* 确保匹配的是行首的标签，避免JSON内容中的@符号干扰
+  const inputMatch = jsContent.match(/@schema-input\s*\n([\s\S]*?)(?=\n\s*\*\s*@schema-output|\n\s*\*\s*@var-declarations|\*\/)/);
+  const outputMatch = jsContent.match(/@schema-output\s*\n([\s\S]*?)(?=\n\s*\*\s*@var-declarations|\*\/)/);
+  
+  let inputSchemaMeta: any[] = [];
+  let outputSchemaMeta: any[] = [];
+  
+  try {
+    if (inputMatch && inputMatch[1]) {
+      // 清理注释标记（* 和空格）
+      const cleaned = inputMatch[1]
+        .split('\n')
+        .map(line => line.replace(/^\s*\*\s?/, ''))
+        .join('')
+        .trim();
+      
+      if (cleaned) {
+        const parsed = JSON.parse(cleaned);
+        inputSchemaMeta = Array.isArray(parsed) ? parsed : [];
+      }
+    }
+  } catch (error) {
+    console.warn('Failed to parse @schema-input:', error);
+  }
+  
+  try {
+    if (outputMatch && outputMatch[1]) {
+      // 清理注释标记（* 和空格）
+      const cleaned = outputMatch[1]
+        .split('\n')
+        .map(line => line.replace(/^\s*\*\s?/, ''))
+        .join('')
+        .trim();
+      
+      if (cleaned) {
+        const parsed = JSON.parse(cleaned);
+        outputSchemaMeta = Array.isArray(parsed) ? parsed : [];
+      }
+    }
+  } catch (error) {
+    console.warn('Failed to parse @schema-output:', error);
+  }
+  
+  return { inputSchemaMeta, outputSchemaMeta };
+}
+
+/**
+ * 保存新版本（新架构：直接复制 JS 文件 + 写入数据库）
+ * 不再需要 snapshot 参数，只需 description
  */
 export async function saveVersion(
   projectsDir: string,
   projectId: string,
-  description: string,
-  snapshot: { nodes: any[]; edges: any[]; environmentVariables: any[] }
-): Promise<WorkflowVersion> {
-  if (!validateProjectId(projectId)) {
-    throw new Error(`Invalid project ID: ${projectId}`);
-  }
-  
-  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
-  const versionNumber = await getNextVersionNumber(projectsDir, projectId);
-  const versionId = generateVersionId(projectId, versionNumber);
-  
-  const version: WorkflowVersion = {
-    id: versionId,
-    projectId,
-    versionNumber,
-    description,
-    publishedAt: new Date().toISOString(),
-    snapshot,
-  };
-  
-  const versionFilePath = path.join(versionsPath, `${versionId}.json`);
-  await fs.writeFile(versionFilePath, JSON.stringify(version, null, 2), 'utf-8');
-  
-  return version;
-}
-
-/**
- * 保存编译后的JS代码到版本目录
- */
-export async function saveVersionCompiledCode(
-  projectsDir: string,
-  projectId: string,
-  versionId: string,
-  jsCode: string
-): Promise<void> {
-  if (!validateProjectId(projectId)) {
-    throw new Error(`Invalid project ID: ${projectId}`);
-  }
-  if (!validateVersionId(versionId)) {
-    throw new Error(`Invalid version ID: ${versionId}`);
-  }
-  
-  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
-  const jsFilePath = path.join(versionsPath, `${versionId}.js`);
-  
-  await fs.writeFile(jsFilePath, jsCode, 'utf-8');
-}
-
-/**
- * 提取线程变量元数据
- */
-function extractThreadVariablesMeta(snapshot: { nodes: any[] }): {
-  threadVarsMeta: versionRepo.VariableMeta[];
-  threadOutVarsMeta: versionRepo.VariableMeta[];
-} {
-  const startNode = snapshot.nodes.find((n: any) => n.data?.nodeType === 'event-start');
-  
-  if (!startNode) {
-    return { threadVarsMeta: [], threadOutVarsMeta: [] };
-  }
-
-  const threadVarsMeta = (startNode.data.threadVariables || []).map((tv: any) => ({
-    name: tv.name,
-    type: tv.type,
-    defaultValue: tv.defaultValue,
-    description: tv.description,
-  }));
-
-  const threadOutVarsMeta = (startNode.data.threadOutVars || []).map((tv: any) => ({
-    name: tv.name,
-    type: tv.type,
-    defaultValue: tv.defaultValue,
-    description: tv.description,
-  }));
-
-  return { threadVarsMeta, threadOutVarsMeta };
-}
-
-/**
- * 保存新版本并编译（带事务保护）
- * 将版本快照保存为JSON，同时编译画布并保存JS文件
- * 使用事务确保文件和数据库的一致性
- */
-export async function saveVersionWithCompile(
-  projectsDir: string,
-  projectId: string,
-  description: string,
-  snapshot: { nodes: any[]; edges: any[]; environmentVariables: any[] },
-  jsCode: string
+  description: string
 ): Promise<WorkflowVersion> {
   if (!validateProjectId(projectId)) {
     throw new Error(`Invalid project ID: ${projectId}`);
   }
   
   const db = getDatabase();
-  
-  // 准备文件路径
   const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
   
-  // 使用原子性版本创建，获取版本号和ID
+  // 读取项目元数据和当前 flow.js
   const projectMetadata = readProjectMetadataSync(projectsDir, projectId);
-  const { threadVarsMeta, threadOutVarsMeta } = extractThreadVariablesMeta(snapshot);
+  const jsFileContent = await readProjectFlow(projectsDir, projectId);
   
-  // 先准备所有数据
+  // 从 JS 文件解析 schema 元数据
+  const { inputSchemaMeta, outputSchemaMeta } = parseSchemaFromJs(jsFileContent);
+  
   const publishedAt = new Date().toISOString();
   
   // 使用原子性创建版本（在事务中获取版本号并插入数据库）
@@ -700,10 +700,10 @@ export async function saveVersionWithCompile(
     projectName: projectMetadata.name,
     description,
     publishedAt,
-    compiledPath: null, // 暂时为 null，稍后更新
-    snapshotPath: '', // 暂时为空，稍后更新
-    threadVarsMeta,
-    threadOutVarsMeta,
+    compiledPath: '', // 稍后更新
+    snapshotPath: '', // 稍后更新（现在 snapshot_path 也指向 .js 文件）
+    inputSchemaMeta,
+    outputSchemaMeta,
   });
   
   if (!createResult.success || !createResult.data) {
@@ -711,39 +711,38 @@ export async function saveVersionWithCompile(
   }
   
   const { versionId, versionNumber } = createResult.data;
-  
-  const version: WorkflowVersion = {
-    id: versionId,
-    projectId,
-    versionNumber,
-    description,
-    publishedAt,
-    snapshot,
-  };
-  
-  const snapshotPath = path.join(versionsPath, `${versionId}.json`);
-  const compiledPath = path.join(versionsPath, `${versionId}.js`);
+  const jsFilePath = path.join(versionsPath, `${versionId}.js`);
+  // 保存相对路径（相对于 projectsDir）
+  const relativePath = path.join(projectId, 'versions', `${versionId}.js`);
   
   try {
-    // 1. 写入文件
-    await fs.writeFile(snapshotPath, JSON.stringify(version, null, 2), 'utf-8');
-    await fs.writeFile(compiledPath, jsCode, 'utf-8');
+    // 1. 复制 flow.js 为版本快照 JS 文件
+    await fs.writeFile(jsFilePath, jsFileContent, 'utf-8');
     
-    // 2. 更新数据库中的路径
+    // 2. 更新数据库中的路径（保存相对路径）
     db.prepare(`
       UPDATE versions
       SET compiled_path = ?, snapshot_path = ?
       WHERE id = ?
-    `).run(compiledPath, snapshotPath, versionId);
+    `).run(relativePath, relativePath, versionId);
+    
+    // 3. 构造返回对象
+    const version: WorkflowVersion = {
+      id: versionId,
+      projectId,
+      versionNumber,
+      description,
+      publishedAt,
+      jsFileContent,
+    };
     
     return version;
   } catch (error) {
     // 清理已写入的文件
     try {
-      await fs.unlink(snapshotPath).catch(() => {});
-      await fs.unlink(compiledPath).catch(() => {});
+      await fs.unlink(jsFilePath).catch(() => {});
     } catch (cleanupError) {
-      console.error('Failed to cleanup files after error:', cleanupError);
+      console.error('Failed to cleanup file after error:', cleanupError);
     }
     
     // 清理数据库记录
@@ -753,11 +752,12 @@ export async function saveVersionWithCompile(
   }
 }
 
+
 /**
- * 读取指定版本（包含完整 snapshot）
+ * 读取指定版本（新架构：从 .js 文件读取内容）
  */
 export async function readVersion(
-  _projectsDir: string,
+  projectsDir: string,
   projectId: string,
   versionId: string
 ): Promise<WorkflowVersion> {
@@ -773,12 +773,23 @@ export async function readVersion(
     throw new Error(`Version not found: ${versionId}`);
   }
   
-  const content = await fs.readFile(record.snapshot_path, 'utf-8');
-  return JSON.parse(content) as WorkflowVersion;
+  // 将相对路径转换为绝对路径
+  const snapshotAbsolutePath = path.join(projectsDir, record.snapshot_path);
+  // 从 .js 文件读取内容
+  const jsFileContent = await fs.readFile(snapshotAbsolutePath, 'utf-8');
+  
+  return {
+    id: record.id,
+    projectId: record.project_id,
+    versionNumber: record.version_number,
+    description: record.description,
+    publishedAt: record.published_at,
+    jsFileContent,
+  };
 }
 
 /**
- * 删除指定版本
+ * 删除指定版本（新架构：删除 .js 文件和数据库记录）
  */
 export async function deleteVersion(
   projectsDir: string,
@@ -792,18 +803,35 @@ export async function deleteVersion(
     throw new Error(`Invalid version ID: ${versionId}`);
   }
   
-  const versionsPath = await ensureVersionsDirectory(projectsDir, projectId);
-  const versionFilePath = path.join(versionsPath, `${versionId}.json`);
-  const jsFilePath = path.join(versionsPath, `${versionId}.js`);
+  // 从数据库获取文件路径（相对路径）
+  const record = versionRepo.getVersion(versionId);
   
-  // 删除文件
-  await fs.unlink(versionFilePath);
-  
-  // 尝试删除 JS 文件（可能不存在）
-  try {
-    await fs.unlink(jsFilePath);
-  } catch {
-    // 忽略错误
+  if (record && record.snapshot_path) {
+    // 将相对路径转换为绝对路径
+    const snapshotAbsolutePath = path.join(projectsDir, record.snapshot_path);
+    // 删除快照 JS 文件
+    try {
+      if (fsSync.existsSync(snapshotAbsolutePath)) {
+        await fs.unlink(snapshotAbsolutePath);
+      }
+    } catch (error) {
+      console.warn(`Failed to delete version file ${snapshotAbsolutePath}:`, error);
+    }
+  }
+
+  if (record && record.compiled_path) {
+    // 将相对路径转换为绝对路径
+    const compiledAbsolutePath = path.join(projectsDir, record.compiled_path);
+    // 清除 API 路由中的源代码缓存（防止已删除版本仍可通过 API 调用）
+    invalidateSourceCodeCache(compiledAbsolutePath);
+    // 删除编译产物文件
+    try {
+      if (fsSync.existsSync(compiledAbsolutePath)) {
+        await fs.unlink(compiledAbsolutePath);
+      }
+    } catch (error) {
+      console.warn(`Failed to delete compiled file ${compiledAbsolutePath}:`, error);
+    }
   }
   
   // 从数据库删除
@@ -841,18 +869,14 @@ export async function listProjectsWithVersions(
     const projectMeta = projectMetaMap.get(item.project.id);
     if (!projectMeta) continue; // 跳过读取失败的项目
     
-    // 构造 WorkflowVersion 格式（不包含 snapshot，执行节点不需要）
+    // 构造 WorkflowVersion 格式（执行节点不需要 jsFileContent，使用空字符串占位）
     const versions: WorkflowVersion[] = item.versions.map(v => ({
       id: v.id,
       projectId: item.project.id,
       versionNumber: v.versionNumber,
       description: v.description,
       publishedAt: v.publishedAt,
-      snapshot: {
-        nodes: [],  // 执行节点配置时不需要完整 snapshot
-        edges: [],
-        environmentVariables: [],
-      },
+      jsFileContent: '',  // 执行节点不需要完整的 JS 内容
     }));
     
     result.push({

@@ -82,8 +82,9 @@ export function useFileOps() {
       code: '',
       fullCode: '',
       dynamicPorts: [],
+      jumpConfig: undefined, // jump 节点配置（jump 节点专用）
     };
-    const emptyJsContent = generateFullJsFile([defaultEventStart], [], []);
+    const emptyJsContent = generateFullJsFile([defaultEventStart], [], [], [], []);
     flowStore.getState().loadFromJsFile(emptyJsContent);
   }, [flowStore, historyStore]);
 

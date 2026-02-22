@@ -3,6 +3,7 @@ import type { NodeType } from '@/types';
 import NodeNameSection from './NodeNameSection';
 import CodeEditorSection from './CodeEditorSection';
 import ExecuteConfigSection from './ExecuteConfigSection';
+import JumpConfigSection from './JumpConfigSection';
 import styles from './SettingsPanel.module.css';
 
 /** 节点类型的中文标签 */
@@ -12,6 +13,8 @@ function getNodeTypeLabel(nodeType: NodeType): string {
       return '事件开始';
     case 'execute':
       return '执行画布';
+    case 'jump':
+      return '跳转节点';
     case 'normal':
       return '普通节点';
     default:
@@ -21,11 +24,12 @@ function getNodeTypeLabel(nodeType: NodeType): string {
 
 /**
  * SettingsPanel - 节点设置面板（适配新 JS 架构）
- * 
+ *
  * 简化逻辑：
  * - event-start 节点：仅显示节点名称
  * - normal 节点：节点名称 + 代码编辑器
  * - execute 节点：节点名称 + 执行配置
+ * - jump 节点：节点名称 + 跳转配置
  */
 export default function SettingsPanel() {
   const selectedNodeId = useProjectFlowStore((s) => s.selectedNodeId);
@@ -73,6 +77,13 @@ export default function SettingsPanel() {
               <ExecuteConfigSection
                 nodeId={selectedNode.id}
                 config={selectedNode.data.executeConfig}
+              />
+            ) : selectedNode.data.nodeType === 'jump' ? (
+              // jump 节点：跳转配置
+              <JumpConfigSection
+                nodeId={selectedNode.id}
+                jumpConfig={selectedNode.data.jumpConfig}
+                code={selectedNode.data.code}
               />
             ) : (
               // normal 节点：代码编辑器

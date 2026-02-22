@@ -1,9 +1,9 @@
 /**
- * FlowStore - 画布状态管理（适配新 JS 文件架构）
- * 
+ * FlowStore - 画布状态管理（适配新 IO/Vars 架构）
+ *
  * 核心变更：
- * - 移除 inputVars/outputVars/environmentVariables/threadVariables
- * - 使用统一的全局 vars Map（VarEntry[]）
+ * - 移除旧的 VarEntry 状态
+ * - 新增 inputSchema、outputSchema、varDeclarations 状态
  * - 节点 ID = 函数名
  * - 每次操作同步更新 JS 文件内容
  */
@@ -23,10 +23,12 @@ import type {
   NodeType,
   NodeData,
   NodeExecutionStatus,
-  VarEntry,
+  IOField,
+  VarDeclaration,
+  JumpConfig,
 } from '@/types';
 import { parseJsFile, parseDynamicPorts } from '@/utils/jsFileParser';
-import type { ParsedNode, ParsedEdge, ParsedVar } from '@/utils/jsFileParser';
+import type { ParsedNode, ParsedEdge } from '@/utils/jsFileParser';
 import {
   generateFullJsFile,
   addNodeFunction,
@@ -34,9 +36,12 @@ import {
   updateNodePosition,
   updateNodeLabel,
   updateNodeCode,
-  updateVarsMap,
+  updateSchemaBlock,
   regenerateMain,
+  generateExecuteNodeCode,
+  updateJSDocTag,
 } from '@/utils/jsFileUpdater';
+import { scanVarsFromNodes } from '@/utils/varsParser';
 
 // ═══════════════════════════════════════════════════════════════════
 // 类型定义
@@ -46,9 +51,11 @@ export interface FlowStore {
   // ─── 状态 ────────────────────────────────────────────────────
   nodes: FlowNode[];
   edges: FlowEdge[];
-  vars: VarEntry[];           // 全局变量池（替代 environmentVariables）
+  inputSchema: IOField[];           // API 输入 Schema
+  outputSchema: IOField[];          // API 输出 Schema
+  varDeclarations: VarDeclaration[]; // 变量池声明
   selectedNodeId: string | null;
-  jsFileContent: string;      // 当前 JS 文件的完整内容
+  jsFileContent: string;            // 当前 JS 文件的完整内容
 
   // ─── ReactFlow 回调 ─────────────────────────────────────────
   onNodesChange: (changes: NodeChange[]) => void;
@@ -63,11 +70,25 @@ export interface FlowStore {
   flushNodeCodeToFile: (nodeId: string) => void;
   setSelectedNode: (nodeId: string | null) => void;
   duplicateNodes: (nodeIds: string[]) => void;
+  /** 更新跳转节点配置 */
+  updateJumpConfig: (nodeId: string, config: Partial<JumpConfig>) => void;
 
-  // ─── 变量池操作 ─────────────────────────────────────────────
-  addVar: () => void;
-  removeVar: (key: string) => void;
-  updateVar: (oldKey: string, newKey: string, newValue: any) => void;
+  // ─── Input Schema 操作 ──────────────────────────────────────
+  addInputField: () => void;
+  removeInputField: (name: string) => void;
+  updateInputField: (oldName: string, field: IOField) => void;
+  /** 批量设置整个 Input Schema（用于源码模式） */
+  setInputSchema: (fields: IOField[]) => void;
+
+  // ─── Output Schema 操作 ─────────────────────────────────────
+  addOutputField: () => void;
+  removeOutputField: (name: string) => void;
+  updateOutputField: (oldName: string, field: IOField) => void;
+  /** 批量设置整个 Output Schema（用于源码模式） */
+  setOutputSchema: (fields: IOField[]) => void;
+
+  // ─── 变量池操作（已移除手动操作，改为自动解析） ─────────────
+  // 变量声明现在通过 scanVarsFromNodes 自动解析生成
 
   // ─── 执行状态 ───────────────────────────────────────────────
   setNodeExecutionStatus: (nodeId: string, status: NodeExecutionStatus) => void;
@@ -83,7 +104,7 @@ export interface FlowStore {
   /** 获取当前的 JS 文件内容 */
   getJsFileContent: () => string;
   /** 设置画布状态（兼容方法） */
-  setFlow: (nodes: FlowNode[], edges: FlowEdge[], vars?: VarEntry[]) => void;
+  setFlow: (nodes: FlowNode[], edges: FlowEdge[], inputSchema?: IOField[], outputSchema?: IOField[], varDeclarations?: VarDeclaration[]) => void;
 }
 
 export type FlowStoreApi = StoreApi<FlowStore>;
@@ -106,6 +127,8 @@ function parsedNodeToFlowNode(parsed: ParsedNode): FlowNode {
       executionStatus: 'idle',
       code: parsed.code,
       dynamicPorts: parsed.dynamicPorts.length > 0 ? parsed.dynamicPorts : undefined,
+      jumpConfig: parsed.jumpConfig ? { ...parsed.jumpConfig } : undefined,
+      executeConfig: parsed.executeConfig ? { ...parsed.executeConfig } : undefined,
     },
   };
 }
@@ -122,6 +145,8 @@ function flowNodeToParsedNode(node: FlowNode): ParsedNode {
     code: node.data.code,
     fullCode: '',  // 生成器会重新生成
     dynamicPorts: node.data.dynamicPorts || [],
+    jumpConfig: node.data.jumpConfig ? { ...node.data.jumpConfig } : undefined,
+    executeConfig: node.data.executeConfig ? { ...node.data.executeConfig } : undefined,
   };
 }
 
@@ -129,15 +154,29 @@ function flowNodeToParsedNode(node: FlowNode): ParsedNode {
  * ParsedEdge → FlowEdge
  */
 function parsedEdgeToFlowEdge(parsed: ParsedEdge, index: number): FlowEdge {
-  return {
+  const baseEdge: FlowEdge = {
     id: `e-${parsed.source}-${parsed.target}-${index}`,
     source: parsed.source,
     target: parsed.target,
     sourceHandle: parsed.sourceHandle || 'default',
-    targetHandle: 'input',
+    targetHandle: parsed.isJumpBack ? 'jumpBackTarget' : 'input',
     type: 'smoothstep',
-    data: { isLoop: parsed.isLoop },
+    data: {
+      isJumpBack: parsed.isJumpBack,
+      color: parsed.color
+    },
   };
+
+  // 如果是 jumpBack 边，添加样式
+  if (parsed.isJumpBack) {
+    baseEdge.animated = true;
+    baseEdge.style = {
+      strokeDasharray: '5,5',
+      stroke: parsed.color || '#f59e0b'
+    };
+  }
+
+  return baseEdge;
 }
 
 /**
@@ -148,29 +187,11 @@ function flowEdgeToParsedEdge(edge: FlowEdge): ParsedEdge {
     source: edge.source,
     target: edge.target,
     sourceHandle: edge.sourceHandle || 'default',
-    isLoop: edge.data?.isLoop,
+    isJumpBack: edge.data?.isJumpBack,
+    color: edge.data?.color,
   };
 }
 
-/**
- * ParsedVar → VarEntry
- */
-function parsedVarToVarEntry(parsed: ParsedVar): VarEntry {
-  return {
-    key: parsed.key,
-    value: parsed.value,
-  };
-}
-
-/**
- * VarEntry → ParsedVar
- */
-function varEntryToParsedVar(varEntry: VarEntry): ParsedVar {
-  return {
-    key: varEntry.key,
-    value: varEntry.value,
-  };
-}
 
 // ═══════════════════════════════════════════════════════════════════
 // 辅助函数
@@ -187,6 +208,8 @@ function getDefaultLabel(nodeType: NodeType): string {
       return '执行画布';
     case 'normal':
       return '普通节点';
+    case 'jump':
+      return '跳转节点';
     default:
       return '未知节点';
   }
@@ -202,6 +225,10 @@ function getDefaultCode(nodeType: NodeType): string {
   
   if (nodeType === 'execute') {
     return '  // 执行画布节点\n  // 配置将在右侧面板中设置';
+  }
+  
+  if (nodeType === 'jump') {
+    return '  // return true 跳转到目标节点\n  // return false 继续往下走\n  return true;';
   }
   
   // normal 节点的默认代码
@@ -238,13 +265,45 @@ function generateUniqueFunctionName(existingNodes: FlowNode[]): string {
 // ═══════════════════════════════════════════════════════════════════
 
 export function createFlowStore(): StoreApi<FlowStore> {
-  return createStore<FlowStore>((set, get) => ({
-    // ─── 初始状态 ─────────────────────────────────────────────
-    nodes: [],
-    edges: [],
-    vars: [],
-    selectedNodeId: null,
-    jsFileContent: '',
+  return createStore<FlowStore>((set, get) => {
+    /**
+     * 刷新 parsedVars：扫描所有节点并更新变量声明
+     * 同时将结果缓存到 JS 文件的 @var-declarations 中
+     */
+    const refreshParsedVars = () => {
+      const state = get();
+      
+      // 1. 扫描所有节点，自动解析 vars 使用情况
+      const parsedVars = scanVarsFromNodes(state.nodes);
+      
+      // 2. 更新 JS 文件中的 @var-declarations 块
+      try {
+        const updatedContent = updateSchemaBlock(
+          state.jsFileContent,
+          state.inputSchema,
+          state.outputSchema,
+          parsedVars
+        );
+        
+        // 3. 更新状态
+        set({
+          varDeclarations: parsedVars,
+          jsFileContent: updatedContent,
+        });
+      } catch (error) {
+        console.error('[refreshParsedVars] 更新变量声明时出错:', error);
+      }
+    };
+
+    return {
+      // ─── 初始状态 ─────────────────────────────────────────────
+      nodes: [],
+      edges: [],
+      inputSchema: [],
+      outputSchema: [],
+      varDeclarations: [],
+      selectedNodeId: null,
+      jsFileContent: '',
 
     // ─── ReactFlow 回调 ───────────────────────────────────────
 
@@ -298,8 +357,20 @@ export function createFlowStore(): StoreApi<FlowStore> {
      * 处理边变更
      */
     onEdgesChange: (changes) => {
+      // 过滤掉对 jumpBack 边的删除操作
+      const filteredChanges = changes.filter(change => {
+        if (change.type === 'remove') {
+          const edge = get().edges.find(e => e.id === change.id);
+          if (edge?.data?.isJumpBack) {
+            console.warn('不允许删除 jumpBack 边，请通过修改 jump 节点配置来管理');
+            return false;  // 不允许删除 jumpBack 边
+          }
+        }
+        return true;
+      });
+
       set((state) => ({
-        edges: applyEdgeChanges(changes, state.edges),
+        edges: applyEdgeChanges(filteredChanges, state.edges),
       }));
 
       // 边变更后需要重新生成 __main__
@@ -399,24 +470,36 @@ export function createFlowStore(): StoreApi<FlowStore> {
       }
 
       // 生成唯一函数名
-      const nodeId = nodeType === 'event-start' 
-        ? 'event_start' 
+      const nodeId = nodeType === 'event-start'
+        ? 'event_start'
         : generateUniqueFunctionName(state.nodes);
 
       const label = getDefaultLabel(nodeType);
       const code = getDefaultCode(nodeType);
+
+      // 创建 ReactFlow 节点数据
+      const newNodeData: NodeData = {
+        label,
+        nodeType,
+        executionStatus: 'idle',
+        code,
+      };
+
+      // jump 节点默认配置
+      if (nodeType === 'jump') {
+        newNodeData.jumpConfig = {
+          mode: 'condition',
+          targetNodeId: '',
+          maxCount: 10,
+        };
+      }
 
       // 创建 ReactFlow 节点
       const newFlowNode: FlowNode = {
         id: nodeId,
         type: 'custom',
         position,
-        data: {
-          label,
-          nodeType,
-          executionStatus: 'idle',
-          code,
-        },
+        data: newNodeData,
       };
 
       // 创建 ParsedNode（用于更新 JS 文件）
@@ -428,6 +511,7 @@ export function createFlowStore(): StoreApi<FlowStore> {
         code,
         fullCode: '',
         dynamicPorts: [],
+        jumpConfig: newNodeData.jumpConfig,
       };
 
       // 更新 JS 文件
@@ -443,6 +527,9 @@ export function createFlowStore(): StoreApi<FlowStore> {
           nodes: [...state.nodes, newFlowNode],
           jsFileContent: updatedContent,
         });
+        
+        // 触发 vars 解析（创建新节点后）
+        refreshParsedVars();
       } catch (error) {
         console.error('添加节点函数时出错:', error);
       }
@@ -464,10 +551,38 @@ export function createFlowStore(): StoreApi<FlowStore> {
       }
 
       // 删除节点和相关边
-      const newNodes = state.nodes.filter((n) => n.id !== nodeId);
-      const newEdges = state.edges.filter(
+      let newNodes = state.nodes.filter((n) => n.id !== nodeId);
+      let newEdges = state.edges.filter(
         (e) => e.source !== nodeId && e.target !== nodeId
       );
+
+      // 如果删除的是被 jump 节点指向的目标节点，清空相关 jump 节点的 targetNodeId
+      const affectedJumpNodes = state.nodes.filter(
+        (n) => n.data.nodeType === 'jump' && n.data.jumpConfig?.targetNodeId === nodeId
+      );
+
+      if (affectedJumpNodes.length > 0) {
+        newNodes = newNodes.map((n) => {
+          if (n.data.nodeType === 'jump' && n.data.jumpConfig?.targetNodeId === nodeId) {
+            return {
+              ...n,
+              data: {
+                ...n.data,
+                jumpConfig: {
+                  ...n.data.jumpConfig,
+                  targetNodeId: '',
+                },
+              },
+            };
+          }
+          return n;
+        });
+
+        // 删除这些 jump 节点的 jumpBack 边
+        newEdges = newEdges.filter(
+          (e) => !(affectedJumpNodes.some(jn => jn.id === e.source) && e.data?.isJumpBack)
+        );
+      }
 
       // 更新 JS 文件
       try {
@@ -486,6 +601,9 @@ export function createFlowStore(): StoreApi<FlowStore> {
           jsFileContent: updatedContent,
           selectedNodeId: state.selectedNodeId === nodeId ? null : state.selectedNodeId,
         });
+        
+        // 触发 vars 解析（删除节点后）
+        refreshParsedVars();
       } catch (error) {
         console.error('删除节点函数时出错:', error);
       }
@@ -544,7 +662,52 @@ export function createFlowStore(): StoreApi<FlowStore> {
         }
 
         // 如果只改了 code，不写入 JS 文件（等 blur 时 flushNodeCodeToFile 处理）
-        // 其他字段（dynamicPorts、executionStatus、executeConfig）也只更新内存状态
+        // 其他字段（dynamicPorts、executionStatus）也只更新内存状态
+        
+        // 如果更新了 executeConfig，同步生成代码到 JS 文件
+        if (data.executeConfig !== undefined) {
+          const updatedState = get();
+          const targetNode = updatedState.nodes.find(n => n.id === nodeId);
+          if (targetNode && targetNode.data.nodeType === 'execute') {
+            try {
+              let updatedContent = updatedState.jsFileContent;
+              
+              // 1. 将 executeConfig 元数据保存到 JSDoc 的 @execute-config 标记
+              const configJson = JSON.stringify(targetNode.data.executeConfig);
+              updatedContent = updateJSDocTag(updatedContent, nodeId, 'execute-config', configJson);
+              
+              if (targetNode.data.executeConfig?.compiledFilePath) {
+                // 2. 生成新的函数体代码
+                const newCode = generateExecuteNodeCode(targetNode.data.executeConfig);
+                
+                // 3. 同步更新节点的 code 字段
+                const updatedNodesWithCode = updatedState.nodes.map(n =>
+                  n.id === nodeId ? { ...n, data: { ...n.data, code: newCode } } : n
+                );
+                
+                // 4. 更新 JS 文件中的函数体
+                updatedContent = updateNodeCode(updatedContent, nodeId, newCode);
+                
+                // 5. 重新生成 __main__（因为 execute 配置可能改变了标签等）
+                const parsedNodes = updatedNodesWithCode.map(flowNodeToParsedNode);
+                const parsedEdges = updatedState.edges.map(flowEdgeToParsedEdge);
+                updatedContent = regenerateMain(updatedContent, parsedNodes, parsedEdges);
+                
+                set({ nodes: updatedNodesWithCode, jsFileContent: updatedContent });
+                
+                // 触发 vars 解析（execute 节点配置变化后）
+                refreshParsedVars();
+              } else {
+                set({ jsFileContent: updatedContent });
+                
+                // 触发 vars 解析（execute 节点配置变化后）
+                refreshParsedVars();
+              }
+            } catch (error) {
+              console.error('同步 execute 配置到 JS 文件时出错:', error);
+            }
+          }
+        }
       } catch (error) {
         console.error('更新节点数据时出错:', error);
       }
@@ -591,6 +754,9 @@ export function createFlowStore(): StoreApi<FlowStore> {
         }
 
         set({ jsFileContent: updatedContent });
+        
+        // 触发 vars 解析（代码编辑器失焦后）
+        refreshParsedVars();
       } catch (error) {
         console.error('同步节点代码到文件时出错:', error);
       }
@@ -676,96 +842,378 @@ export function createFlowStore(): StoreApi<FlowStore> {
       }
     },
 
-    // ─── 变量池操作 ───────────────────────────────────────────
-
     /**
-     * 添加新变量
+     * 更新跳转节点配置
+     * 自动管理 jumpBack 边的创建和删除
      */
-    addVar: () => {
+    updateJumpConfig: (nodeId, config) => {
       const state = get();
+      const node = state.nodes.find(n => n.id === nodeId);
       
-      // 生成唯一的变量名
-      const existingKeys = new Set(state.vars.map(v => v.key));
-      let counter = 1;
-      let newKey = 'newVar';
-      
-      while (existingKeys.has(newKey)) {
-        newKey = `newVar${counter}`;
-        counter++;
-      }
-
-      const newVar: VarEntry = {
-        key: newKey,
-        value: null,
-      };
-
-      const updatedVars = [...state.vars, newVar];
-
-      // 更新 JS 文件
-      try {
-        const parsedVars = updatedVars.map(varEntryToParsedVar);
-        const updatedContent = updateVarsMap(state.jsFileContent, parsedVars);
-
-        set({
-          vars: updatedVars,
-          jsFileContent: updatedContent,
-        });
-      } catch (error) {
-        console.error('添加变量时出错:', error);
-      }
-    },
-
-    /**
-     * 删除变量
-     */
-    removeVar: (key) => {
-      const state = get();
-      const updatedVars = state.vars.filter((v) => v.key !== key);
-
-      // 更新 JS 文件
-      try {
-        const parsedVars = updatedVars.map(varEntryToParsedVar);
-        const updatedContent = updateVarsMap(state.jsFileContent, parsedVars);
-
-        set({
-          vars: updatedVars,
-          jsFileContent: updatedContent,
-        });
-      } catch (error) {
-        console.error('删除变量时出错:', error);
-      }
-    },
-
-    /**
-     * 更新变量
-     */
-    updateVar: (oldKey, newKey, newValue) => {
-      const state = get();
-      
-      // 检查新键名是否已存在（除了当前变量）
-      const existingVar = state.vars.find(v => v.key === newKey && v.key !== oldKey);
-      if (existingVar) {
-        console.warn(`变量名 "${newKey}" 已存在`);
+      if (!node || node.data.nodeType !== 'jump') {
+        console.warn(`节点 ${nodeId} 不是 jump 节点`);
         return;
       }
 
-      const updatedVars = state.vars.map((v) =>
-        v.key === oldKey ? { key: newKey, value: newValue } : v
+      // 合并新配置
+      const oldConfig = node.data.jumpConfig || { mode: 'condition', targetNodeId: '', maxCount: 10 };
+      const newConfig = { ...oldConfig, ...config };
+
+      // 更新内存中的节点
+      const updatedNodes = state.nodes.map(n =>
+        n.id === nodeId
+          ? { ...n, data: { ...n.data, jumpConfig: newConfig } }
+          : n
+      );
+
+      // 管理 jumpBack 边
+      // 1. 删除该 jump 节点的旧 jumpBack 边
+      let updatedEdges = state.edges.filter(e =>
+        !(e.source === nodeId && e.data?.isJumpBack === true)
+      );
+      
+      // 2. 如果新的 targetNodeId 不为空，创建新的 jumpBack 边
+      if (newConfig.targetNodeId) {
+        const jumpBackEdge: FlowEdge = {
+          id: `e-jumpback-${nodeId}-${newConfig.targetNodeId}`,
+          source: nodeId,
+          target: newConfig.targetNodeId,
+          sourceHandle: 'jumpBack',
+          targetHandle: 'jumpBackTarget',
+          type: 'smoothstep',
+          animated: true,
+          style: { strokeDasharray: '5,5', stroke: '#f59e0b' },
+          data: { isJumpBack: true, color: '#f59e0b' },
+        };
+        updatedEdges = [...updatedEdges, jumpBackEdge];
+      }
+
+      // 同步到 JS 文件
+      // 精确定位目标节点的 JSDoc，避免匹配到其他函数的注释
+      let updatedContent = state.jsFileContent;
+      
+      try {
+        // 方法：先找到目标函数声明，然后向前查找紧挨着的 JSDoc 块
+        // 步骤1: 找到函数声明的位置
+        const functionDeclRegex = new RegExp(
+          `(async\\s+)?function\\s+${nodeId}\\s*\\(`,
+          'g'
+        );
+        
+        const functionMatch = functionDeclRegex.exec(updatedContent);
+        
+        if (functionMatch) {
+          const functionStart = functionMatch.index;
+          
+          // 步骤2: 从函数声明位置向前查找紧挨着的 JSDoc 块
+          const beforeFunction = updatedContent.substring(0, functionStart);
+          // 匹配紧挨着函数声明前的 JSDoc（允许中间有空白字符）
+          const jsdocPattern = /\/\*\*(?:[^*]|\*(?!\/))*\*\/\s*$/;
+          const jsdocMatch = beforeFunction.match(jsdocPattern);
+          
+          if (jsdocMatch) {
+            const jsdocStart = functionStart - jsdocMatch[0].length;
+            const jsdocEnd = functionStart;
+            let jsdocBlock = jsdocMatch[0];
+            
+            // 更新 JSDoc 标记
+            // 修复：使用 [^\n]* 替代 \S*，避免匹配到换行符后的 */
+            jsdocBlock = jsdocBlock.replace(/@jump-mode\s+\S+/g, `@jump-mode ${newConfig.mode}`);
+            jsdocBlock = jsdocBlock.replace(/@jump-target[^\n]*/g, `@jump-target ${newConfig.targetNodeId || ''}`);
+            
+            if (newConfig.mode === 'count') {
+              // 确保有 @jump-count 标记
+              if (/@jump-count/.test(jsdocBlock)) {
+                jsdocBlock = jsdocBlock.replace(/@jump-count\s+\d+/g, `@jump-count ${newConfig.maxCount || 10}`);
+              } else {
+                // 在 */ 之前插入新行，保持正确的缩进
+                jsdocBlock = jsdocBlock.replace(/(\n\s*)\*\/\s*$/, `$1 * @jump-count ${newConfig.maxCount || 10}\n */`);
+              }
+            } else {
+              // 条件模式：移除 @jump-count 标记整行（包括前导空格、星号和换行符）
+              jsdocBlock = jsdocBlock.replace(/^\s*\*\s*@jump-count\s+\d+\n/gm, '');
+            }
+            
+            updatedContent = updatedContent.substring(0, jsdocStart) + jsdocBlock + updatedContent.substring(jsdocEnd);
+          }
+        }
+
+        // 重新生成 __main__
+        const parsedNodes = updatedNodes.map(flowNodeToParsedNode);
+        const parsedEdges = updatedEdges.map(flowEdgeToParsedEdge);
+        updatedContent = regenerateMain(updatedContent, parsedNodes, parsedEdges);
+
+      } catch (e) {
+        console.error('更新 JS 文件失败:', e);
+      }
+
+      set({
+        nodes: updatedNodes,
+        edges: updatedEdges,
+        jsFileContent: updatedContent,
+      });
+    },
+
+    // ─── Input Schema 操作 ────────────────────────────────────
+
+    /**
+     * 添加新 Input 字段
+     */
+    addInputField: () => {
+      const state = get();
+      
+      // 生成唯一的字段名
+      const existingNames = new Set(state.inputSchema.map(f => f.name));
+      let counter = 1;
+      let newName = 'field1';
+      
+      while (existingNames.has(newName)) {
+        counter++;
+        newName = `field${counter}`;
+      }
+
+      const newField: IOField = {
+        name: newName,
+        type: 'string',
+      };
+
+      const updatedInputSchema = [...state.inputSchema, newField];
+
+      // 更新 JS 文件
+      try {
+        const updatedContent = updateSchemaBlock(
+          state.jsFileContent,
+          updatedInputSchema,
+          state.outputSchema,
+          state.varDeclarations
+        );
+
+        set({
+          inputSchema: updatedInputSchema,
+          jsFileContent: updatedContent,
+        });
+      } catch (error) {
+        console.error('添加 Input 字段时出错:', error);
+      }
+    },
+
+    /**
+     * 删除 Input 字段
+     */
+    removeInputField: (name) => {
+      const state = get();
+      const updatedInputSchema = state.inputSchema.filter((f) => f.name !== name);
+
+      // 更新 JS 文件
+      try {
+        const updatedContent = updateSchemaBlock(
+          state.jsFileContent,
+          updatedInputSchema,
+          state.outputSchema,
+          state.varDeclarations
+        );
+
+        set({
+          inputSchema: updatedInputSchema,
+          jsFileContent: updatedContent,
+        });
+      } catch (error) {
+        console.error('删除 Input 字段时出错:', error);
+      }
+    },
+
+    /**
+     * 更新 Input 字段
+     */
+    updateInputField: (oldName, field) => {
+      const state = get();
+      
+      // 检查新字段名是否已存在（除了当前字段）
+      if (field.name !== oldName) {
+        const existingField = state.inputSchema.find(f => f.name === field.name);
+        if (existingField) {
+          console.warn(`字段名 "${field.name}" 已存在`);
+          return;
+        }
+      }
+
+      const updatedInputSchema = state.inputSchema.map((f) =>
+        f.name === oldName ? field : f
       );
 
       // 更新 JS 文件
       try {
-        const parsedVars = updatedVars.map(varEntryToParsedVar);
-        const updatedContent = updateVarsMap(state.jsFileContent, parsedVars);
+        const updatedContent = updateSchemaBlock(
+          state.jsFileContent,
+          updatedInputSchema,
+          state.outputSchema,
+          state.varDeclarations
+        );
 
         set({
-          vars: updatedVars,
+          inputSchema: updatedInputSchema,
           jsFileContent: updatedContent,
         });
       } catch (error) {
-        console.error('更新变量时出错:', error);
+        console.error('更新 Input 字段时出错:', error);
       }
     },
+
+    /**
+     * 批量设置整个 Input Schema（用于源码模式）
+     */
+    setInputSchema: (fields) => {
+      const state = get();
+
+      // 更新 JS 文件
+      try {
+        const updatedContent = updateSchemaBlock(
+          state.jsFileContent,
+          fields,
+          state.outputSchema,
+          state.varDeclarations
+        );
+
+        set({
+          inputSchema: fields,
+          jsFileContent: updatedContent,
+        });
+      } catch (error) {
+        console.error('批量设置 Input Schema 时出错:', error);
+      }
+    },
+
+    // ─── Output Schema 操作 ───────────────────────────────────
+
+    /**
+     * 添加新 Output 字段
+     */
+    addOutputField: () => {
+      const state = get();
+      
+      // 生成唯一的字段名
+      const existingNames = new Set(state.outputSchema.map(f => f.name));
+      let counter = 1;
+      let newName = 'field1';
+      
+      while (existingNames.has(newName)) {
+        counter++;
+        newName = `field${counter}`;
+      }
+
+      const newField: IOField = {
+        name: newName,
+        type: 'string',
+      };
+
+      const updatedOutputSchema = [...state.outputSchema, newField];
+
+      // 更新 JS 文件
+      try {
+        const updatedContent = updateSchemaBlock(
+          state.jsFileContent,
+          state.inputSchema,
+          updatedOutputSchema,
+          state.varDeclarations
+        );
+
+        set({
+          outputSchema: updatedOutputSchema,
+          jsFileContent: updatedContent,
+        });
+      } catch (error) {
+        console.error('添加 Output 字段时出错:', error);
+      }
+    },
+
+    /**
+     * 删除 Output 字段
+     */
+    removeOutputField: (name) => {
+      const state = get();
+      const updatedOutputSchema = state.outputSchema.filter((f) => f.name !== name);
+
+      // 更新 JS 文件
+      try {
+        const updatedContent = updateSchemaBlock(
+          state.jsFileContent,
+          state.inputSchema,
+          updatedOutputSchema,
+          state.varDeclarations
+        );
+
+        set({
+          outputSchema: updatedOutputSchema,
+          jsFileContent: updatedContent,
+        });
+      } catch (error) {
+        console.error('删除 Output 字段时出错:', error);
+      }
+    },
+
+    /**
+     * 更新 Output 字段
+     */
+    updateOutputField: (oldName, field) => {
+      const state = get();
+      
+      // 检查新字段名是否已存在（除了当前字段）
+      if (field.name !== oldName) {
+        const existingField = state.outputSchema.find(f => f.name === field.name);
+        if (existingField) {
+          console.warn(`字段名 "${field.name}" 已存在`);
+          return;
+        }
+      }
+
+      const updatedOutputSchema = state.outputSchema.map((f) =>
+        f.name === oldName ? field : f
+      );
+
+      // 更新 JS 文件
+      try {
+        const updatedContent = updateSchemaBlock(
+          state.jsFileContent,
+          state.inputSchema,
+          updatedOutputSchema,
+          state.varDeclarations
+        );
+
+        set({
+          outputSchema: updatedOutputSchema,
+          jsFileContent: updatedContent,
+        });
+      } catch (error) {
+        console.error('更新 Output 字段时出错:', error);
+      }
+    },
+
+    /**
+     * 批量设置整个 Output Schema（用于源码模式）
+     */
+    setOutputSchema: (fields) => {
+      const state = get();
+
+      // 更新 JS 文件
+      try {
+        const updatedContent = updateSchemaBlock(
+          state.jsFileContent,
+          state.inputSchema,
+          fields,
+          state.varDeclarations
+        );
+
+        set({
+          outputSchema: fields,
+          jsFileContent: updatedContent,
+        });
+      } catch (error) {
+        console.error('批量设置 Output Schema 时出错:', error);
+      }
+    },
+
+    // ─── 变量池操作（已移除手动操作，改为自动解析） ───────────────
+    // 变量声明现在通过 refreshParsedVars() 自动解析生成
 
     // ─── 执行状态 ─────────────────────────────────────────────
 
@@ -797,13 +1245,39 @@ export function createFlowStore(): StoreApi<FlowStore> {
     // ─── 画布操作 ─────────────────────────────────────────────
 
     /**
-     * 获取上游节点
+     * 获取所有上游节点（递归获取所有可达的上游节点）
      */
     getUpstreamNodes: (nodeId) => {
       const state = get();
-      const upstreamEdges = state.edges.filter((edge) => edge.target === nodeId);
-      const upstreamNodeIds = upstreamEdges.map((edge) => edge.source);
-      return state.nodes.filter((node) => upstreamNodeIds.includes(node.id));
+      const visited = new Set<string>();
+      const result: FlowNode[] = [];
+      
+      // BFS 向上遍历获取所有上游节点
+      const queue: string[] = [nodeId];
+      visited.add(nodeId); // 标记起始节点，避免包含自己
+      
+      while (queue.length > 0) {
+        const currentId = queue.shift()!;
+        
+        // 找到所有指向当前节点的边
+        const incomingEdges = state.edges.filter((edge) => edge.target === currentId);
+        
+        for (const edge of incomingEdges) {
+          const sourceId = edge.source;
+          
+          // 如果未访问过，添加到结果和队列中
+          if (!visited.has(sourceId)) {
+            visited.add(sourceId);
+            const sourceNode = state.nodes.find((n) => n.id === sourceId);
+            if (sourceNode) {
+              result.push(sourceNode);
+              queue.push(sourceId);
+            }
+          }
+        }
+      }
+      
+      return result;
     },
 
     /**
@@ -825,19 +1299,23 @@ export function createFlowStore(): StoreApi<FlowStore> {
         console.log('[FlowStore] 解析结果:', {
           nodeCount: parsed.nodes.length,
           edgeCount: parsed.edges.length,
-          varCount: parsed.vars.length,
+          inputSchemaCount: parsed.inputSchema.length,
+          outputSchemaCount: parsed.outputSchema.length,
+          varDeclarationsCount: parsed.varDeclarations.length,
           nodes: parsed.nodes.map(n => ({ id: n.id, label: n.label, type: n.nodeType, position: n.position }))
         });
 
-        // 转换为 FlowNode/FlowEdge/VarEntry
+        // 转换为 FlowNode/FlowEdge
         const nodes = parsed.nodes.map(parsedNodeToFlowNode);
         const edges = parsed.edges.map((e, i) => parsedEdgeToFlowEdge(e, i));
-        const vars = parsed.vars.map(parsedVarToVarEntry);
+        const { inputSchema, outputSchema, varDeclarations } = parsed;
 
         set({
           nodes,
           edges,
-          vars,
+          inputSchema,
+          outputSchema,
+          varDeclarations,
           jsFileContent: jsContent,
           selectedNodeId: null,
         });
@@ -856,20 +1334,21 @@ export function createFlowStore(): StoreApi<FlowStore> {
     /**
      * 设置画布状态（兼容方法）
      */
-    setFlow: (nodes, edges, vars = []) => {
-      // 转换为 ParsedNode/ParsedEdge/ParsedVar
+    setFlow: (nodes, edges, inputSchema = [], outputSchema = [], varDeclarations = []) => {
+      // 转换为 ParsedNode/ParsedEdge
       const parsedNodes = nodes.map(flowNodeToParsedNode);
       const parsedEdges = edges.map(flowEdgeToParsedEdge);
-      const parsedVars = vars.map(varEntryToParsedVar);
 
       // 生成完整的 JS 文件
       try {
-        const jsContent = generateFullJsFile(parsedNodes, parsedEdges, parsedVars);
+        const jsContent = generateFullJsFile(parsedNodes, parsedEdges, inputSchema, outputSchema, varDeclarations);
 
         set({
           nodes,
           edges,
-          vars,
+          inputSchema,
+          outputSchema,
+          varDeclarations,
           jsFileContent: jsContent,
           selectedNodeId: null,
         });
@@ -877,5 +1356,6 @@ export function createFlowStore(): StoreApi<FlowStore> {
         console.error('设置画布状态时出错:', error);
       }
     },
-  }));
+    };
+  });
 }

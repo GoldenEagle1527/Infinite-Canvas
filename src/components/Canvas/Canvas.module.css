@@ -8,6 +8,57 @@
   position: relative;
 }
 
+/* 拖拽文件时的高亮状态 */
+.canvasWrapper.draggingFile {
+  outline: 3px dashed var(--primary-color, #3b82f6);
+  outline-offset: -3px;
+}
+
+/* 拖拽覆盖层 */
+.dropOverlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(59, 130, 246, 0.1);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.dropMessage {
+  background: var(--bg-secondary);
+  border: 2px solid var(--primary-color, #3b82f6);
+  border-radius: 12px;
+  padding: 32px 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.dropIcon {
+  font-size: 48px;
+  animation: bounce 1s ease-in-out infinite;
+}
+
+@keyframes bounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
 .controls {
   /* 样式已在 reactflow-overrides.css 中覆盖 */
 }

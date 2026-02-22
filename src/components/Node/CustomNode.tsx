@@ -12,6 +12,8 @@ function getTypeIcon(nodeType: NodeType): string {
       return '▶';
     case 'execute':
       return '📦';
+    case 'jump':
+      return '🔄';
     case 'normal':
     default:
       return '✨';
@@ -71,6 +73,24 @@ const CustomNode = memo(({ data, selected }: NodeProps<NodeData>) => {
             />
           </svg>
         </div>
+      )}
+
+      {/* 上边中心Handle - 用于接收jumpBack连接（隐藏） */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        id="jumpBackTarget"
+        className={`${styles.handle} ${styles.hiddenHandle}`}
+      />
+
+      {/* 上边中心Handle - jump节点的jumpBack输出口（隐藏） */}
+      {data.nodeType === 'jump' && (
+        <Handle
+          type="source"
+          position={Position.Top}
+          id="jumpBack"
+          className={`${styles.handle} ${styles.hiddenHandle}`}
+        />
       )}
 
       {/* 节点类型颜色条 */}

@@ -57,6 +57,14 @@ function handleWorkerMessage(
       // 新架构：不再需要同步输出变量（已移除 inputVars/outputVars）
       break;
 
+    case 'stream-write':
+      executionStoreApi.getState().appendStreamText(msg.nodeId, msg.nodeName, msg.text, msg.threadId);
+      break;
+
+    case 'stream-end':
+      executionStoreApi.getState().endStream(msg.nodeId, msg.nodeName, msg.threadId);
+      break;
+
     case 'completed': {
       if (executionResolver) {
         executionResolver.resolve();
@@ -111,6 +119,21 @@ export async function executeFlow(
       throw new Error('JS 文件内容为空，请先保存项目');
     }
 
+    // 构建输入参数对象（从 inputSchema 的默认值）
+    const inputParams: Record<string, any> = {};
+    const inputSchema = flowStore.inputSchema;
+    for (const field of inputSchema) {
+      if (field.defaultValue !== undefined && field.defaultValue !== '') {
+        try {
+          // 尝试解析 JSON 格式的默认值
+          inputParams[field.name] = JSON.parse(field.defaultValue);
+        } catch (e) {
+          // 如果解析失败，使用字符串值
+          inputParams[field.name] = field.defaultValue;
+        }
+      }
+    }
+
     const threadId = `thread-${startNode.id}`;
 
     // 创建等待 Promise
@@ -127,6 +150,7 @@ export async function executeFlow(
     const result = await window.electronAPI!.startExecution({
       jsCode,
       threadId,
+      inputParams,
     });
     
     if (!result.success) {

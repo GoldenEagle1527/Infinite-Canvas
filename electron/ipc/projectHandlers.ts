@@ -161,8 +161,8 @@ export function registerProjectHandlers() {
     }
   });
 
-  // 发布新版本（不编译）
-  ipcMain.handle('versions:publish', async (_event, projectId: string, description: string, snapshotJson: string) => {
+  // 发布新版本（新架构：不需要 snapshot，只需 description）
+  ipcMain.handle('versions:publish', async (_event, projectId: string, description: string) => {
     try {
       // 验证项目 ID 防止路径遍历攻击
       if (!projectManager.validateProjectId(projectId)) {
@@ -170,8 +170,7 @@ export function registerProjectHandlers() {
       }
       
       const settings = await projectManager.loadSettings();
-      const snapshot = JSON.parse(snapshotJson);
-      const version = await projectManager.saveVersion(settings.projectsDirectory, projectId, description, snapshot);
+      const version = await projectManager.saveVersion(settings.projectsDirectory, projectId, description);
       return version;
     } catch (error) {
       console.error('Failed to publish version:', error);
@@ -282,8 +281,8 @@ export function registerProjectHandlers() {
             description: v.description,
             publishedAt: v.publishedAt,
             // 直接使用数据库中的元数据缓存
-            threadVarsMeta: v.threadVarsMeta,
-            threadOutVarsMeta: v.threadOutVarsMeta,
+            inputSchemaMeta: v.inputSchemaMeta,
+            outputSchemaMeta: v.outputSchemaMeta,
             compiledPath: v.compiledPath,
           })),
         });

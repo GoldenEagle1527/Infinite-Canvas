@@ -9,6 +9,13 @@
 
 .canvasArea {
   flex: 1;
-  position: relative;
+  display: flex;
+  flex-direction: column;
   height: 100%;
+}
+
+.canvasContent {
+  flex: 1;
+  position: relative;
+  min-height: 0; /* 重要：flex 子项需要 min-height: 0 才能正确收缩 */
 }

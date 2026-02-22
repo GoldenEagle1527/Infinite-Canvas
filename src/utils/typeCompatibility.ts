@@ -1,16 +1,24 @@
-import type { VariableType } from '@/types';
+/**
+ * typeCompatibility.ts - 类型兼容性检查工具
+ *
+ * 注意：此文件在新的 IO/Vars 架构中已废弃。
+ * 新架构不再使用旧的 VariableType 系统。
+ * IOField 类型为: 'string' | 'number' | 'boolean' | 'object' | 'array'
+ *
+ * 保留此文件以避免破坏可能的引用，但功能已简化。
+ */
 
 export type CompatibilityLevel = 'full' | 'partial' | 'incompatible';
 
 /**
- * 检查类型兼容性
- * @param targetType - 目标类型(输入变量要求的类型)
- * @param sourceType - 源类型(上游节点或全局变量的类型)
+ * 检查类型兼容性（简化版，支持 IOField 类型）
+ * @param targetType - 目标类型
+ * @param sourceType - 源类型
  * @returns 兼容性级别
  */
 export function checkTypeCompatibility(
-  targetType: VariableType,
-  sourceType: VariableType
+  targetType: 'string' | 'number' | 'boolean' | 'object' | 'array',
+  sourceType: 'string' | 'number' | 'boolean' | 'object' | 'array'
 ): CompatibilityLevel {
   // 相同类型完全兼容
   if (targetType === sourceType) {
@@ -36,22 +44,6 @@ export function checkTypeCompatibility(
   
   // boolean 目标可以接受任何类型 (truthy/falsy 转换)
   if (targetType === 'boolean') {
-    return 'partial';
-  }
-  
-  // array 和 set 之间的部分兼容
-  if (
-    (targetType === 'array' && sourceType === 'set') ||
-    (targetType === 'set' && sourceType === 'array')
-  ) {
-    return 'partial';
-  }
-  
-  // object 和 map 之间的部分兼容
-  if (
-    (targetType === 'object' && sourceType === 'map') ||
-    (targetType === 'map' && sourceType === 'object')
-  ) {
     return 'partial';
   }
   

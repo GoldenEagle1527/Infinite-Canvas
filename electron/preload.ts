@@ -33,9 +33,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readParamsCache: (projectId: string) => ipcRenderer.invoke('params-cache:read', projectId),
   saveParamsCache: (projectId: string, cacheData: string) => ipcRenderer.invoke('params-cache:save', projectId, cacheData),
   
-  // 版本控制 API
+  // 版本控制 API（新架构：publishVersion 只需 2 个参数）
   listVersions: (projectId: string) => ipcRenderer.invoke('versions:list', projectId),
-  publishVersion: (projectId: string, description: string, snapshotJson: string) => ipcRenderer.invoke('versions:publish', projectId, description, snapshotJson),
+  publishVersion: (projectId: string, description: string) => ipcRenderer.invoke('versions:publish', projectId, description),
   publishVersionWithCompile: (projectId: string, description: string, snapshotJson: string, compilePayload: any) => ipcRenderer.invoke('versions:publish-with-compile', projectId, description, snapshotJson, compilePayload),
   readVersion: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:read', projectId, versionId),
   deleteVersion: (projectId: string, versionId: string) => ipcRenderer.invoke('versions:delete', projectId, versionId),
@@ -73,11 +73,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   dashboardCancelExecution: (id: string) => ipcRenderer.invoke('dashboard:cancel-execution', id),
   dashboardGetStats: () => ipcRenderer.invoke('dashboard:get-stats'),
   dashboardGetModules: () => ipcRenderer.invoke('dashboard:get-modules'),
-  onDashboardUpdate: (callback: (data: any) => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, data: any) => callback(data);
-    ipcRenderer.on('dashboard:execution-update', handler);
-    return () => {
-      ipcRenderer.removeListener('dashboard:execution-update', handler);
-    };
-  },
+  
+  // 获取 API 服务器端口（供 WebSocket 连接使用）
+  getApiPort: () => ipcRenderer.invoke('system:get-api-port'),
 });
